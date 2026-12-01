@@ -173,6 +173,26 @@ final class EngineTests: XCTestCase {
         XCTAssertLessThan(lit.suffix(120).min()!, 0.15, "dark between the hits")
     }
 
+    /// Trance / Hard: the light copies the kick (black between kicks) even before the analyzer's own loop detector agrees.
+    func testHardStyleFollowsKick() {
+        var z = Zone(); z.ledCount = 60; z.host = "x"
+        func darkest(style: String) -> Float {
+            let e = ShowEngine(zones: z.split(into: 3))
+            var s = MusicState(); s.bpm = 145; s.period = 60 / 145; s.level = 0.9; s.section = .chorus; s.sectionStart = -100
+            s.style = style; s.kickDensity = 1; s.kickStrength = 1
+            var lit = [Float]()
+            for f in 0..<180 {
+                let t = 10 + Double(f) / 60
+                s.beatCount = Int(t / s.period); s.beatTime = Double(s.beatCount) * s.period; s.lastKick = s.beatTime
+                let c = e.render(s, at: t)
+                lit.append(c.reduce(0) { $0 + max($1.x, $1.y, $1.z) } / Float(c.count))
+            }
+            return lit.suffix(120).min()!
+        }
+        XCTAssertLessThan(darkest(style: "Trance / Hard"), 0.02, "black between kicks")
+        XCTAssertGreaterThan(darkest(style: "House"), 0.02, "normal scenes keep some light")
+    }
+
     func testStripEditing() {
         var dmx = Zone(); dmx.kind = .artnet
         var w = Zone(); w.host = "10.0.0.2"; w.ledCount = 300

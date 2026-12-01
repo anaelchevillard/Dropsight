@@ -186,6 +186,9 @@ public final class ShowEngine {
         guard !pixels.isEmpty else { return [] }
 
         var s = s0
+        // Hard styles (trance, hardstyle, hard techno: four-on-the-floor ≥ 135 BPM) get the kick-copying mode
+        // straight away, as long as the kick is actually playing (breaks keep the normal scenes)
+        if s.style == "Trance / Hard", s.kickDensity >= 0.5 { s.drive = max(s.drive, 1) }
         let period = s.bpm > 0 ? s.period : 0.5
         if let d = manual.dropAt {
             if t - d < 16 * period, t >= d {
