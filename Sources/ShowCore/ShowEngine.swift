@@ -101,12 +101,17 @@ public final class ShowEngine {
 
     public init(zones: [Zone] = [Zone()]) { setZones(zones) }
 
-    /// Two related colors per look, as LDs do (warm = energy, cool = emotion); one is picked per track.
+    /// Two colours per look, spread over the whole colour wheel; red is kept for drops (see render).
     public static let looks: [Mood: [(RGB, RGB)]] = [
-        .euphoric: [(hex(0xFF0080), hex(0x00E5FF)), (hex(0xFF5A00), hex(0x1E50FF)), (hex(0xFFB000), hex(0xFF0090)), (hex(0xFF2D95), hex(0x00D6B4))],
-        .intense: [(hex(0xFF0010), hex(0x6A00FF)), (hex(0xFF1000), hex(0x0030FF)), (hex(0x7000FF), hex(0xFF0030)), (hex(0xFF3000), hex(0x00C8FF))],
-        .chill: [(hex(0x00C9A7), hex(0xFF7EB3)), (hex(0x00A8FF), hex(0xFFAA33)), (hex(0x9D7CFF), hex(0x3DFFB0))],
-        .melancholic: [(hex(0x1030FF), hex(0xB000FF)), (hex(0x3A00C8), hex(0x00B4FF)), (hex(0x0040FF), hex(0xD000FF))],
+        .euphoric: [(hex(0xFF2D95), hex(0x00E5FF)), (hex(0xFF7A00), hex(0x1E50FF)), (hex(0xFFC400), hex(0xFF00A0)),
+                    (hex(0x9DFF00), hex(0x7A00FF)), (hex(0x00FFC8), hex(0xFF4FD8)), (hex(0xFFD8A0), hex(0x00C8FF)),
+                    (hex(0x00FF6A), hex(0xFFB000))],
+        .intense: [(hex(0x6A00FF), hex(0xFF9000)), (hex(0x0030FF), hex(0xFF0090)), (hex(0x00B4A0), hex(0xFF5000)),
+                   (hex(0xA000FF), hex(0x00E0FF)), (hex(0xFFA000), hex(0x0040FF)), (hex(0xD0D8FF), hex(0x7000FF))],
+        .chill: [(hex(0x00C9A7), hex(0xFF7EB3)), (hex(0x00A8FF), hex(0xFFAA33)), (hex(0x9D7CFF), hex(0x3DFFB0)),
+                 (hex(0xFFD8A0), hex(0x00B4FF)), (hex(0x7CFF6A), hex(0x00C8FF))],
+        .melancholic: [(hex(0x1030FF), hex(0xB000FF)), (hex(0x3A00C8), hex(0x00B4FF)), (hex(0x00B4A0), hex(0x6A00FF)),
+                       (hex(0xFF7EB3), hex(0x3A00C8)), (hex(0xFFD8A0), hex(0x1E50FF))],
     ]
 
     public func setZones(_ z: [Zone]) {
@@ -172,19 +177,19 @@ public final class ShowEngine {
         var dom = look.dom, acc = look.acc
         if s.section == .drop, Int(sectionBeats / 32) % 2 == 0 { swap(&dom, &acc) }
         if s.section == .breakdown || s.section == .intro { acc = lerp(acc, dom, 0.5) }   // breaks stay mono-color
+        if s.section == .drop, s.mood == .intense { acc = hex(0xFF0020) }                    // red is the drop colour
 
         let progress = s.buildup
-        let wanted: Double = switch s.section {
-        case .buildup: progress < 0.5 ? 0 : progress < 0.8 ? 2 : 4
-        case .drop: 2
-        default: 0
-        }
+        // Build-ups accelerate (1, 2, 4 steps per beat); the real white strobe is kept for two short moments:
+        // the end of the build and the first beats of the drop. Rare = it hits, and the eyes rest the rest of the time.
+        let accel: Double = s.section == .buildup ? (progress < 0.5 ? 1 : progress < 0.8 ? 2 : 4) : 1
+        let sub = Float((beats * accel).truncatingRemainder(dividingBy: 1))
+        let buildEnd = s.section == .buildup && progress >= 0.85 && !s.stop && !(settings.blackoutBeforeDrop && s.dropETA <= 1)
+        let dropStart = s.section == .drop && t - s.sectionStart > 0.35 && t - s.sectionStart < 0.35 + 4 * period
         let fader = settings.strobe < 0.05 ? 0 : settings.strobe < 0.35 ? 0.5 : settings.strobe > 0.75 ? 2 : 1
-        let rate = director.strobeAllowed ? director.rate(period: period, wanted: wanted * fader) : 0
-        let sub = rate > 0 ? Float((beats * rate).truncatingRemainder(dividingBy: 1)) : phase
-        let strobeOn = rate > 0 && sub < 0.25
-        director.update(s, profile: settings.profile, strobing: strobeOn && (s.section == .drop || s.section == .buildup),
-                        dt: dt, sectionBeats: sectionBeats)
+        let rate = (buildEnd || dropStart) && director.strobeAllowed ? director.rate(period: period, wanted: 4 * fader) : 0
+        let strobeOn = rate > 0 && (beats * rate).truncatingRemainder(dividingBy: 1) < 0.25
+        director.update(s, profile: settings.profile, strobing: rate > 0, dt: dt, sectionBeats: sectionBeats)
 
         let dark = settings.darkness
         let baseCoverage: Float = switch s.section {
@@ -199,17 +204,18 @@ public final class ShowEngine {
         let c = Ctx(
             s: s, t: t, dom: dom, acc: acc, period: period, beats: beats, phase: phase,
             beatIdx: beatIdx, barBeat: barBeat, bar: bar, barPhase: (Float(barBeat) + phase) / 4,
-            pulse: Float(exp(-Double(phase) * period / 0.12)),
-            kick: s.kickStrength * Float(exp(-sinceKick / 0.15)),
-            kickDip: sinceKick < 1 ? Float(exp(-sinceKick / 0.15)) : 0,
-            snare: s.snareStrength * Float(exp(-(t - s.lastSnare) / 0.1)),
+            // Slow-ish envelopes: light swells and fades instead of blinking (easier on the eyes over a long night)
+            pulse: Float(exp(-Double(phase) * period / 0.3)),
+            kick: s.kickStrength * Float(exp(-sinceKick / 0.25)),
+            kickDip: sinceKick < 1 ? Float(exp(-sinceKick / 0.2)) : 0,
+            snare: s.snareStrength * Float(exp(-(t - s.lastSnare) / 0.18)),
             hat: Float(exp(-(t - s.lastHat) / 0.06)),
-            hit: Float(exp(-(t - s.lastHit) / 0.2)),
-            crash: Float(exp(-(t - s.lastCrash) / 0.25)),
+            hit: Float(exp(-(t - s.lastHit) / 0.3)),
+            crash: Float(exp(-(t - s.lastCrash) / 0.4)),
             shock: Float(sinceKick) * 1.8,
             sinceSection: t - s.sectionStart, sectionBeats: sectionBeats,
             seed: UInt64(max(0, s.lastHat * 1000)),
-            strobeOn: strobeOn, strobeRate: rate, strobeAllowed: director.strobeAllowed,
+            strobeOn: strobeOn, strobeRate: accel, strobeAllowed: director.strobeAllowed,
             blackoutBeforeDrop: settings.blackoutBeforeDrop, subPhase: sub,
             coverage: min(1, baseCoverage * (1.3 - 0.6 * dark)),
             zoneCount: zones.count, diffuser: settings.diffuser, width: settings.diffuser ? 0.18 : 0.1)
@@ -230,6 +236,7 @@ public final class ShowEngine {
                 var c2 = c; c2.s.section = pk.section
                 col = lerp(shade(c2, p, pk), col, fade)
             }
+            if rate > 0 { col = strobeOn ? white : col * 0.15 }
             if manual.strobeHold {
                 let hz = min(director.maxFlashHz, 2 + 8 * Double(settings.strobe))
                 let on = (t * hz).truncatingRemainder(dividingBy: 1) < 0.3
@@ -239,7 +246,7 @@ public final class ShowEngine {
         }
 
         // Light budget: the room is never flooded, except for the short "big moments"
-        let bigMoment = (s.section == .drop && (c.sinceSection < 0.4 || phraseHit(c) > 0.3)) || c.crash > 0.5 || manual.strobeHold
+        let bigMoment = (s.section == .drop && (c.sinceSection < 0.4 || phraseHit(c) > 0.3)) || c.crash > 0.5 || manual.strobeHold || rate > 0
         var budget: Float = switch s.section {
         case .silence: 0
         case .intro, .breakdown: 0.10
@@ -252,14 +259,17 @@ public final class ShowEngine {
         let avg = frame.reduce(Float(0)) { $0 + max($1.x, $1.y, $1.z) } / Float(frame.count)
         let scale = avg > budget ? budget / avg : 1
 
-        let decay: Float = switch s.section {
+        // Per-60-fps-frame fade of what was lit: trails behind moving shapes (frame-rate independent)
+        var decay: Float = switch s.section {
         case .silence: 0.9
-        case .intro, .breakdown: 0.9
-        case .verse, .chorus: 0.75
-        case .buildup: 0.5
-        case .drop: 0.55
+        case .intro, .breakdown: 0.94
+        case .verse, .chorus: 0.9
+        case .buildup: 0.85
+        case .drop: 0.88
         }
-        let fadeOut = settings.diffuser ? max(decay, s.section == .drop ? 0.8 : 0.93) : decay   // long soft trails read better through fabric
+        if settings.diffuser { decay = max(decay, s.section == .drop ? 0.9 : 0.95) }   // long soft trails read better through fabric
+        if rate > 0 { decay = 0.5 }                                                     // strobe stays crisp
+        let fadeOut = pow(decay, Float(max(dt, 1.0 / 120) * 60))
         var out = [RGB](repeating: .zero, count: pixels.count)
         let k = director.intensity * settings.brightness
         for i in frame.indices {
@@ -270,7 +280,7 @@ public final class ShowEngine {
 
         // DMX extras
         info.intensity = director.intensity
-        info.strobe = strobeOn && director.strobeAllowed && (s.section == .drop || s.section == .buildup)
+        info.strobe = rate > 0
         info.fog = s.section == .drop && c.sinceSection < 3 && (settings.profile == .club || settings.profile == .festival)
         let speed: Float = s.section == .drop ? 4 : 1
         info.pan = 0.5 + 0.4 * sin(2 * .pi * c.barPhase * speed / 4 + Float(bar / 8))
@@ -294,7 +304,12 @@ public final class ShowEngine {
             if skipped, !lookName.isEmpty { settings.dislikedLooks.insert(lookName) }   // "other colours" = don't show me that one again
             let fam = Self.looks[s.mood]!
             let liked = fam.indices.filter { !settings.dislikedLooks.contains("\(s.mood.rawValue)#\($0)") }
-            let pool = liked.isEmpty ? Array(fam.indices) : liked
+            var pool = liked.isEmpty ? Array(fam.indices) : liked
+            // A new track never keeps the previous track's main colour
+            if !skipped, lookTrack != -1 {
+                let other = pool.filter { hueDistance(fam[$0].0, lookTarget.dom) > 45 }
+                if !other.isEmpty { pool = other }
+            }
             let idx = pool[((s.trackSeed + manual.paletteShift) % pool.count + pool.count) % pool.count]
             lookName = "\(s.mood.rawValue)#\(idx)"
             target = (fam[idx].0, fam[idx].1)
@@ -327,8 +342,8 @@ public final class ShowEngine {
         switch s {
         case .silence: 1
         case .buildup: 2
-        case .drop: 4
-        default: 3
+        case .intro, .breakdown: 3
+        default: 4
         }
     }
 
@@ -348,6 +363,9 @@ public final class ShowEngine {
         case .ripple:         // a ring from the middle of the ceiling on each beat
             let r = simd_length(SIMD2<Float>(p.h - 0.5, (p.gy - 0.5) * 0.6))
             return max(0, 1 - abs(r - c.phase * 0.8) / c.width) * (1 - c.phase)
+        case .mirror:         // two bars leaving the middle towards both ends, once per beat
+            let d = abs(p.h - 0.5) * 2
+            return max(0, 1 - abs(d - c.phase) / (c.width * 2)) * (1 - 0.5 * c.phase)
         case .beam:           // a lighthouse beam turning once per bar
             let a = atan2(p.gy - 0.5, p.h - 0.5) / (2 * .pi) + 0.5
             let b = Float((c.beats / 4 * speed).truncatingRemainder(dividingBy: 1))
@@ -393,14 +411,20 @@ public final class ShowEngine {
         return col * v * v
     }
 
-    /// Returns (base/wash, accents, fx) for one pixel. Black is the canvas.
+    /// A comet per strip, staggered, running back and forth: the strips play together, not in sync.
+    private func comet(_ c: Ctx, _ p: Pixel) -> Float {
+        let k = c.beats / 2 + Double(p.zone) * 0.33
+        let f = Float(k - floor(k)), fwd = Int(k) % 2 == 0
+        let head = fwd ? f : 1 - f
+        let behind = fwd ? head - p.h : p.h - head
+        return behind >= -0.01 ? exp(-max(0, behind) * (c.diffuser ? 5 : 9)) : 0
+    }
+
+    /// Returns (base/wash, accents, fx) for one pixel. Black is the canvas; white is kept for the strobe.
     private func layers(_ c: Ctx, _ p: Pixel, _ key: SceneKey) -> (RGB, RGB, RGB) {
         let s = c.s, white = RGB(1, 1, 1), u = p.u
         let t = Float(c.t)
-        let r = abs(p.d - c.shock)
-        let shockRing: Float = r < 0.06 ? (1 - r / 0.06) * c.kick : 0
-        let snareEdge: Float = (u < 0.08 || u > 0.92) ? c.snare : 0
-        let sparkle: Float = !c.diffuser && spark(p.index, c.seed) ? c.hat * s.high : 0
+        let sparkle: Float = !c.diffuser && spark(p.index, c.seed) ? c.hat * s.high * 0.5 : 0
         if key.variant == -1 { return solid(c, p, key.section) }
 
         switch key.section {
@@ -408,107 +432,95 @@ public final class ShowEngine {
             return (.zero, .zero, .zero)
 
         case .intro, .breakdown:
-            // One soft pool of light drifting slowly; the rest of the room stays dark
-            let center = 0.5 + 0.35 * sin(t * 0.12 + Float(p.zone) * 1.7 + Float(key.variant) * 2)
-            let width = 0.1 + 0.12 * s.mid
-            let pool = pow(max(0, 1 - abs(p.h - center) / width), 2)
             let breath = 0.6 + 0.4 * (0.5 - 0.5 * cos(2 * .pi * c.barPhase))
             let tint = lerp(c.dom, c.acc, s.vocals * 0.5)
-            let shape: Float = switch key.variant {
-            case 1: grid(c, p, .wave, speed: 0.5)
-            case 2: grid(c, p, .beam, speed: 0.25) * 0.8
-            default: pool * focus(c, p, others: 0.35)
+            let shape: Float
+            switch key.variant {
+            case 1: shape = grid(c, p, .wave, speed: 0.5)
+            case 2: shape = grid(c, p, .beam, speed: 0.25) * 0.8
+            default:   // one soft pool of light drifting slowly; the rest of the room stays dark
+                let center = 0.5 + 0.35 * sin(t * 0.12 + Float(p.zone) * 1.7)
+                shape = pow(max(0, 1 - abs(p.h - center) / (0.1 + 0.12 * s.mid)), 2) * focus(c, p, others: 0.35)
             }
-            let base = tint * shape * (0.15 + 0.35 * s.level) * breath
-            return (base, c.acc * snareEdge * 0.15, white * sparkle * shape * 0.3)
+            return (tint * shape * (0.15 + 0.35 * s.level) * breath, .zero, white * sparkle * shape * 0.3)
 
         case .verse:
-            let pump = 1 - 0.6 * c.kickDip
-            if key.variant == 1 {   // comets in the dark, one per beat
-                let head = c.beatIdx % 2 == 0 ? c.phase : 1 - c.phase
-                let tail = c.beatIdx % 2 == 0 ? max(0, head - p.h) : max(0, p.h - head)
-                let comet: Float = (p.h - head) * (c.beatIdx % 2 == 0 ? 1 : -1) <= 0.01 ? exp(-tail * (c.diffuser ? 6 : 12)) : 0
-                return (c.dom * comet * 0.7 * focus(c, p, others: 0.3), c.acc * shockRing * 0.5, white * sparkle * comet * 0.4)
-            }
-            if key.variant == 2 {   // a ring on each beat, accent on the kick
+            let lvl = 0.3 + 0.4 * s.level
+            switch key.variant {
+            case 0:
+                let k = comet(c, p)
+                return (c.dom * k * lvl, c.acc * k * c.kick * 0.3, white * sparkle * k * 0.3)
+            case 1:
                 let r = grid(c, p, .ripple)
-                return (c.dom * r * (0.3 + 0.4 * s.level), c.acc * r * c.kick * 0.5, white * sparkle * r * 0.4)
+                return (c.dom * r * lvl, c.acc * r * c.kick * 0.4, .zero)
+            case 2:
+                let w = grid(c, p, .wave, speed: 0.5)
+                return (lerp(c.dom, c.acc, p.gy * 0.5) * w * lvl * (0.7 + 0.3 * c.pulse), .zero, white * sparkle * w * 0.3)
+            default:   // soft segments swapping on the beat
+                let m = mask(c, p, step: c.beatIdx, coverage: c.coverage)
+                return (c.dom * m * lvl * (0.6 + 0.4 * c.pulse) * focus(c, p, others: 0.25), c.acc * m * c.kick * 0.3, white * sparkle * m * 0.3)
             }
-            let m = mask(c, p, step: c.beatIdx, coverage: c.coverage)
-            let base = c.dom * m * (0.3 + 0.4 * s.level) * pump * focus(c, p, others: 0.25)
-            let accent = c.acc * shockRing * 0.6 + c.acc * m * c.kick * 0.5
-            return (base, accent, white * sparkle * m * 0.5)
 
         case .chorus:
-            let pump = 1 - 0.4 * c.kickDip
-            if key.variant == 1 {   // two-colour diagonal waves
+            let lvl = 0.35 + 0.45 * s.level
+            switch key.variant {
+            case 0:   // two-colour diagonal waves
                 let w = grid(c, p, .wave)
-                return (lerp(c.dom, c.acc, p.gy) * w * (0.35 + 0.4 * c.pulse) * pump, c.acc * shockRing * 0.5, white * c.crash * 0.8)
-            }
-            if key.variant == 2 {   // strips answer one another, one per beat
+                return (lerp(c.dom, c.acc, p.gy) * w * lvl * (0.7 + 0.3 * c.pulse), .zero, c.acc * c.crash * 0.6)
+            case 1:   // strips answer one another, one per beat, with trails
                 let ch = grid(c, p, .chase)
-                return (c.dom * ch * 0.9 + c.acc * 0.06 * pump, c.acc * shockRing * 0.4, white * (sparkle * ch + c.crash * 0.8))
+                return (c.dom * ch * lvl + c.acc * 0.05, .zero, white * sparkle * ch + c.acc * c.crash * 0.6)
+            case 2:   // mirrored bars opening from the middle on each beat, a slow accent beam behind
+                return (c.dom * grid(c, p, .mirror) * lvl, c.acc * grid(c, p, .beam, speed: 0.5) * 0.3, c.acc * c.crash * 0.6)
+            default:
+                let m = mask(c, p, step: c.beatIdx, coverage: c.coverage)
+                let seg = Int(u * Float(p.segs))
+                let base = ((seg + c.beatIdx) % 2 == 0 ? c.dom : c.acc) * m * lvl * (0.6 + 0.4 * c.pulse)
+                return (base, .zero, white * sparkle * m + c.acc * c.crash * 0.6)
             }
-            let m = mask(c, p, step: c.beatIdx, coverage: c.coverage)
-            let seg = Int(u * Float(p.segs))
-            var base = ((seg + c.beatIdx) % 2 == 0 ? c.dom : c.acc) * m * (0.35 + 0.5 * c.pulse) * pump * focus(c, p, others: 0.5)
-            if c.barBeat == 0 { base += c.dom * (1 - m) * 0.5 * c.pulse }      // downbeat: the dark gaps answer
-            let accent = c.acc * shockRing + white * c.hit * 0.3 * m
-            return (base, accent, white * (sparkle * m + c.crash * 0.8))
 
         case .buildup:
             if s.stop || (c.blackoutBeforeDrop && s.dropETA <= 1 && s.buildup > 0.4) { return (.zero, .zero, .zero) }
             let pr = s.buildup
             let calm: Float = s.dropETA < 4 ? max(0.25, Float(s.dropETA) / 4) : 1     // hold back before the drop
-            let step = Int(c.beats * max(1, c.strobeRate))
-            let m = mask(c, p, step: step, coverage: c.coverage)
-            let tint = lerp(c.dom, white, pr * 0.8)
-            let flash: Float = c.strobeRate > 0 ? (c.strobeOn ? 1 : 0.05) : exp(-c.subPhase * 5)
+            let tint = lerp(c.dom, white, pr * 0.6)
+            let swell = exp(-c.subPhase * 2)                                       // soft pulses that speed up
             if key.variant == 1 {   // a scanner bar that speeds up with the build
-                let speed: Double = pr < 0.5 ? 1 : pr < 0.8 ? 4 : 8
+                let speed: Double = pr < 0.5 ? 1 : pr < 0.8 ? 2 : 4
                 let b = grid(c, p, .scanner, speed: speed)
-                return (tint * b * (0.2 + 0.6 * pr) * calm, c.acc * snareEdge * (0.3 + 0.7 * pr), tint * flash * b * pr * calm)
+                return (tint * b * (0.2 + 0.6 * pr) * calm, c.acc * b * c.snare * 0.4, .zero)
             }
-            let rise: Float = p.h <= 0.15 + 0.85 * pr ? 1 : 0.15        // light sweeps across all strips as the build grows
-            let base = tint * m * (0.08 + 0.3 * pr) * calm * rise
-            let fx = tint * flash * m * (0.2 + 0.8 * pr) * calm * rise
-            return (base, c.acc * snareEdge * (0.3 + 0.7 * pr), fx)
+            let rise: Float = p.h <= 0.15 + 0.85 * pr ? 1 : 0.1                     // light fills the ceiling as the build grows
+            let m = mask(c, p, step: Int(c.beats * c.strobeRate), coverage: c.coverage)
+            return (tint * rise * (0.08 + 0.3 * pr) * calm, tint * m * rise * swell * (0.2 + 0.5 * pr) * calm, .zero)
 
         case .drop:
-            if c.sinceSection < 0.35 {        // the one moment the whole room goes full
+            if c.sinceSection < 0.35 {        // the one moment the whole room goes full, in colour
                 let k = Float(c.sinceSection / 0.35)
-                let blast = lerp(c.strobeAllowed ? white : c.dom, c.dom, k)
+                let blast = lerp(c.acc, c.dom, k)
                 return (blast, blast, blast)
             }
             let ph = phraseHit(c)
-            if ph > 0.05 { let h = lerp(c.dom, white, c.strobeAllowed ? 0.8 : 0) * ph; return (h, h, h) }
-            let accent = white * shockRing * 0.8 + c.acc * snareEdge
-            var fx = white * sparkle * 0.6 + white * c.crash * 0.8
-            let base: RGB
-            if key.variant == 0 {
-                let m = mask(c, p, step: c.beatIdx, coverage: c.coverage)
-                // High contrast: bright on the beat, dark in between; bar downbeat lights the whole zone
-                base = c.dom * (c.barBeat == 0 ? max(m, 0.7) : m) * (0.15 + 0.85 * c.pulse)
-                let off = c.phase * 2 - floor(c.phase * 2)
-                if c.strobeAllowed, c.bar % 4 == 3, s.level > 0.75, c.phase >= 0.5, off < 0.08, m > 0 { fx = white }
-            } else if key.variant == 2 {   // scanner bar across the ceiling, one pass per beat, full strips on the downbeat
+            if ph > 0.05 { let h = c.acc * ph; return (h, h, h) }
+            let fx = white * sparkle * 0.5 + c.acc * c.crash * 0.6
+            switch key.variant {
+            case 0:   // a bar sweeping the ceiling on each beat, whole strips glow on the downbeat
                 let b = grid(c, p, .scanner, speed: 4)
-                base = c.dom * max(b, c.barBeat == 0 ? c.pulse * 0.8 : 0)
-            } else if key.variant == 3 {   // ring on each beat + a turning accent beam
-                base = c.dom * grid(c, p, .ripple) + c.acc * grid(c, p, .beam, speed: 2) * 0.5
-            } else {   // zones answer each other: on-beat / off-beat
-                let on = p.zone % 2 == c.beatIdx % 2
-                let m = c.zoneCount > 1 ? 1 : mask(c, p, step: c.beatIdx, coverage: c.coverage)
-                base = (on ? c.dom : c.acc) * m * (on ? 0.25 + 0.75 * c.pulse : 0.05)
-                if c.strobeOn, !on, c.bar % 4 == 3 { fx = white * m }
+                return (c.dom * b, c.acc * (c.barBeat == 0 ? c.pulse * 0.5 : 0), fx)
+            case 1:   // bars opening from the middle on each beat
+                return (c.dom * grid(c, p, .mirror), c.acc * grid(c, p, .beam, speed: 2) * 0.4, fx)
+            case 2:   // a ring on each beat + a turning accent beam
+                return (c.dom * grid(c, p, .ripple), c.acc * grid(c, p, .beam, speed: 2) * 0.5, fx)
+            default:  // strips answer each other: one in colour on the beat, the others low in the accent
+                let ch = grid(c, p, .chase)
+                return (c.dom * ch + c.acc * 0.08, .zero, fx)
             }
-            return (base, accent, fx)
         }
     }
 
     /// Solid-colour breather: no mapping for a phrase, the eye rests (and the next scene hits harder).
     private func solid(_ c: Ctx, _ p: Pixel, _ section: Section) -> (RGB, RGB, RGB) {
-        if section == .drop { return (c.dom * (0.15 + 0.85 * c.pulse), .zero, RGB(1, 1, 1) * c.crash * 0.8) }
+        if section == .drop { return (c.dom * (0.2 + 0.6 * c.pulse), .zero, c.acc * c.crash * 0.6) }
         let breath = 0.5 - 0.5 * cos(2 * .pi * c.barPhase)
         return (c.dom * (0.2 + 0.3 * breath), c.acc * c.hit * 0.3, .zero)
     }
@@ -537,7 +549,20 @@ public final class ShowEngine {
     }
 }
 
-private enum GridShape { case scanner, chase, wave, ripple, beam }
+private enum GridShape { case scanner, chase, wave, ripple, mirror, beam }
+
+/// Hue distance in degrees (0...180); greys count as far from everything.
+func hueDistance(_ a: RGB, _ b: RGB) -> Float {
+    func hue(_ c: RGB) -> Float? {
+        let mx = max(c.x, c.y, c.z), d = mx - min(c.x, c.y, c.z)
+        guard d > 0.15 else { return nil }
+        let h: Float = mx == c.x ? (c.y - c.z) / d : mx == c.y ? 2 + (c.z - c.x) / d : 4 + (c.x - c.y) / d
+        return (h * 60 + 360).truncatingRemainder(dividingBy: 360)
+    }
+    guard let x = hue(a), let y = hue(b) else { return 180 }
+    let d = abs(x - y)
+    return min(d, 360 - d)
+}
 
 func mix64(_ x: UInt64) -> UInt64 {
     var z = x &+ 0x9E37_79B9_7F4A_7C15
