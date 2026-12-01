@@ -66,6 +66,11 @@ final class ShowController: ObservableObject {
     @Published var strobeHold = false
     @Published var freeze = false
     @Published var keepLook = false
+    // Manual desk: nil = automatic
+    @Published var manualSection: ShowCore.Section? { didSet { manualScene = nil; let v = manualSection; pipeline.manual { m, _ in m.section = v } } }
+    @Published var manualScene: Int? { didSet { let v = manualScene; pipeline.manual { m, _ in m.scene = v } } }
+    @Published var manualLook: Int? { didSet { let v = manualLook; pipeline.manual { m, _ in m.look = v } } }
+    @Published var colorStrobe = false { didSet { let v = colorStrobe; pipeline.manual { m, _ in m.colorStrobe = v } } }
     private var dislikedLooks: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "dislikedLooks") ?? [])
     @Published var midiLearn: ShowAction?
     @Published var midiMap: [Int: ShowAction] = [:] { didSet { save(midiMap, "midiMap") } }

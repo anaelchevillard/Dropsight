@@ -263,6 +263,54 @@ struct Desk: View {
                 .keyboardShortcut(KeyEquivalent(Character(a.key.lowercased())), modifiers: [.control, .option])
             }
         }
+        ManualDesk()
+    }
+}
+
+/// Hand controls: force the moment, the scene, the colours; colour strobe.
+struct ManualDesk: View {
+    @EnvironmentObject var c: ShowController
+    private let moments: [ShowCore.Section] = [.intro, .verse, .chorus, .buildup, .drop, .breakdown]
+
+    var body: some View {
+        let section = c.manualSection ?? c.music.section
+        let scenes = ShowEngine.sceneNames(section)
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Moment", selection: $c.manualSection) {
+                Text("Auto").tag(ShowCore.Section?.none)
+                ForEach(moments, id: \.self) { Text($0.rawValue).tag(ShowCore.Section?.some($0)) }
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                Picker("Effet (\(section.rawValue))", selection: $c.manualScene) {
+                    Text("Auto").tag(Int?.none)
+                    ForEach(scenes.indices, id: \.self) { Text(scenes[$0]).tag(Int?.some($0)) }
+                }
+                .frame(maxWidth: 360)
+                Toggle("Strobe en couleur", isOn: $c.colorStrobe)
+                    .help("Le bouton Strobe flashe les couleurs du morceau au lieu du blanc froid")
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    Button("Couleurs auto") { c.manualLook = nil }
+                        .buttonStyle(.bordered).tint(c.manualLook == nil ? .orange : .gray)
+                    ForEach(ShowEngine.looks.indices, id: \.self) { i in
+                        let l = ShowEngine.looks[i]
+                        Button { c.manualLook = i } label: {
+                            HStack(spacing: 0) {
+                                ForEach([l.0, l.1, l.2].indices, id: \.self) { k in Rectangle().fill([l.0, l.1, l.2][k].color) }
+                            }
+                            .frame(width: 42, height: 22)
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                            .overlay(RoundedRectangle(cornerRadius: 5).stroke(c.manualLook == i ? Color.white : .clear, lineWidth: 2))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Trio de couleurs \(i + 1)")
+                    }
+                }
+            }
+        }
+        .padding(.top, 6)
     }
 }
 

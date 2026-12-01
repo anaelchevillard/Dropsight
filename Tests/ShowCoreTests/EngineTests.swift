@@ -112,6 +112,67 @@ final class EngineTests: XCTestCase {
         }
     }
 
+    /// After a real build-up the drop strobes for ~5 s, in the track's colours (not one white flash).
+    func testLongColourStrobeOnDrop() {
+        var z = Zone(); z.ledCount = 60; z.host = "x"
+        let e = ShowEngine(zones: [z])
+        e.settings.brightness = 1
+        var s = MusicState(); s.bpm = 128; s.period = 60 / 128; s.level = 0.9; s.trackID = 1
+        s.section = .buildup; s.sectionStart = 0; s.sectionStartBeat = 0; s.buildup = 0.95
+        var t = 0.0
+        while t < 10 { s.beatCount = Int(t / s.period); s.beatTime = Double(s.beatCount) * s.period; _ = e.render(s, at: t); t += 1.0 / 60 }   // ~21 beats
+        s.section = .drop; s.sectionStart = t; s.sectionStartBeat = s.beatCount
+        var flashes = 0, coloured = 0, last = false, lastFlashAt = 0.0
+        let d = t
+        while t < d + 6.5 {
+            s.beatCount = Int(t / s.period); s.beatTime = Double(s.beatCount) * s.period
+            let c = e.render(s, at: t)[30]
+            let on = max(c.x, c.y, c.z) > 0.6 && e.info.strobe
+            if on && !last { flashes += 1; lastFlashAt = t - d; if !(c.x > 0.5 && c.y > 0.6 && c.z > 0.8) { coloured += 1 } }
+            last = on; t += 1.0 / 60
+        }
+        XCTAssertGreaterThanOrEqual(flashes, 9, "a strobe, not one flash")
+        XCTAssertGreaterThan(lastFlashAt, 4.5, "lasts ~5 s")
+        XCTAssertGreaterThan(coloured, flashes / 3, "colour flashes")
+    }
+
+    private func hueKey(_ c: RGB) -> String {
+        let m = max(c.x, c.y, c.z)
+        return "\(Int((c.x / m * 5).rounded()))\(Int((c.y / m * 5).rounded()))\(Int((c.z / m * 5).rounded()))"
+    }
+
+    /// A long silence restarts the analyzer's track count: the colours must stay.
+    func testLookSurvivesAnalyzerReset() {
+        let e = ShowEngine(zones: [Zone()])
+        var s = MusicState(); s.bpm = 120; s.period = 0.5; s.level = 0.8; s.section = .verse; s.trackID = 3; s.trackSeed = 5
+        s.beatCount = 100; s.trackStartBeat = 0
+        _ = e.render(s, at: 0); _ = e.render(s, at: 7)
+        e.manual.colorStrobe = true; e.manual.strobeHold = true
+        let before = Set((0..<40).map { e.render(s, at: 7 + Double($0) / 60).first! }.filter { max($0.x, $0.y, $0.z) > 0.5 }.map { hueKey($0) })
+        s.trackID = 0; s.trackSeed = 77
+        _ = e.render(s, at: 20); _ = e.render(s, at: 30)
+        let after = Set((0..<40).map { e.render(s, at: 30 + Double($0) / 60).first! }.filter { max($0.x, $0.y, $0.z) > 0.5 }.map { hueKey($0) })
+        XCTAssertFalse(before.isEmpty)
+        XCTAssertEqual(before, after)
+    }
+
+    /// Desk: a forced moment and scene are played whatever the music says.
+    func testManualMomentAndScene() {
+        var z = Zone(); z.ledCount = 60; z.host = "x"
+        let e = ShowEngine(zones: [z])
+        var s = MusicState(); s.bpm = 120; s.period = 0.5; s.level = 0.8; s.section = .intro; s.sectionStart = -100
+        e.manual.section = .drop
+        e.manual.scene = ShowEngine.sceneNames(.drop).firstIndex(of: "Claque")
+        var lit = [Float]()
+        for f in 0..<240 {
+            let t = 1 + Double(f) / 60
+            s.beatCount = Int(t / 0.5); s.beatTime = Double(s.beatCount) * 0.5
+            lit.append(e.render(s, at: t).map { max($0.x, $0.y, $0.z) }.max()!)
+        }
+        XCTAssertGreaterThan(lit.max()!, 0.5, "drop hits")
+        XCTAssertLessThan(lit.suffix(120).min()!, 0.15, "dark between the hits")
+    }
+
     func testStripEditing() {
         var dmx = Zone(); dmx.kind = .artnet
         var w = Zone(); w.host = "10.0.0.2"; w.ledCount = 300

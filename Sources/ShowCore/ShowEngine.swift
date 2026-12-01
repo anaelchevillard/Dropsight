@@ -107,7 +107,8 @@ public final class ShowEngine {
     private var lookStart = -10.0
     private var lookTrack = -1, lookShift = 0
     private var lookName = ""
-    private var lastFlash = -1, lastHoldFlash = -1
+    private var forced: Section?, forcedAt = 0.0
+    private var lastFlash = -1, lastHoldFlash = -1, flashLeft = 0, holdLeft = 0, longDrop = -1.0
     // "Mega drop": the one full-on, all-colours dazzle, kept for the biggest drop of a track and rare over the night
     private var buildPeak: Float = 0, buildLength: Float = 0
     private var lightAvg: Float = 0.2
@@ -192,6 +193,13 @@ public final class ShowEngine {
                 s.sectionStartBeat = s.beatCount - Int((s.time - d) / period)
             } else if t - d >= 16 * period { manual.dropAt = nil }
         }
+        // Moment forced from the desk: it starts when picked; a forced build-up grows over 4 bars
+        if manual.section != forced { forced = manual.section; forcedAt = t }
+        if let f = forced, f != s.section || s.sectionStart > forcedAt {
+            s.section = f; s.sectionStart = forcedAt
+            s.sectionStartBeat = s.beatCount - Int(max(0, s.time - forcedAt) / period)
+            if f == .buildup { s.buildup = Float(min(1, (t - forcedAt) / (16 * period))); s.dropETA = .infinity }
+        }
 
         let beats = max(0, (t - s.beatTime) / period)
         let phase = Float(beats - floor(beats))
@@ -210,6 +218,7 @@ public final class ShowEngine {
         let desync = s.section == .drop && sectionBeats < 32 ? 0
             : Int(mix64(UInt64(s.trackSeed) &+ UInt64(phraseIdx) &* 0xA24B_AED4_963E_E407) % 5)
         if [.verse, .chorus].contains(s.section), sectionBeats > 32, phraseIdx % 4 == 3 { variant = -1 }
+        if let k = manual.scene { variant = min(max(0, k), Int(n) - 1) }
         updateLook(s, t: t)
 
         let lookK = Float(min(1, max(0, (t - lookStart) / 6)))      // 6 s for the new look to flow over the ceiling
@@ -223,7 +232,9 @@ public final class ShowEngine {
         let sub = Float((beats * accel).truncatingRemainder(dividingBy: 1))
         // last bar before a phrase ends: in a long build, a short burst every 4 bars instead of a minute of strobe
         let buildEnd = s.section == .buildup && progress >= 0.85 && s.dropETA <= 4 && !s.stop && !(settings.blackoutBeforeDrop && s.dropETA <= 1)
-        let dropStart = s.section == .drop && t - s.sectionStart > 0.35 && t - s.sectionStart < 0.35 + 4 * period
+        // After a real build-up (decided at the start of the drop, below) the drop strobe lasts 12 beats (~5 s), else 4
+        let dropStrobeBeats: Double = longDrop == s.sectionStart ? 12 : 4
+        let dropStart = s.section == .drop && t - s.sectionStart > 0.35 && t - s.sectionStart < 0.35 + dropStrobeBeats * period
         let fader = settings.strobe < 0.05 ? 0 : settings.strobe < 0.35 ? 0.5 : settings.strobe > 0.75 ? 2 : 1
         // Kick-loop tracks: the kick slamming back after a cut, and the last beat of every 4th bar of a groove
         let driving = s.drive > 0.6 && [.verse, .chorus, .drop].contains(s.section)
@@ -239,6 +250,7 @@ public final class ShowEngine {
                 let big = buildPeak >= 0.85 && buildLength >= 32 && s.level >= 0.7 && director.strobeAllowed
                     && (settings.profile == .club || settings.profile == .festival) && s.trackID != megaTrack && t - lastMega > 600
                 if big { megaStart = s.sectionStart; lastMega = t; megaTrack = s.trackID }
+                else if buildPeak >= 0.85 && buildLength >= 16 { longDrop = s.sectionStart }
                 buildPeak = 0; buildLength = 0
             }
         default: buildPeak = 0; buildLength = 0
@@ -248,9 +260,15 @@ public final class ShowEngine {
             ? director.rate(period: period, wanted: 4 * fader) : 0
         // A real strobe is a very short flash: one frame per flash. Freezes the motion, dazzles, but adds little
         // light to the room, so the dancers stay in the dark.
-        let flashIdx = Int(beats * max(rate, 1))
-        let strobeOn = rate > 0 && flashIdx != lastFlash
-        if rate > 0 { lastFlash = flashIdx }
+        // Flashes counted on the whole beat count (counting from the last beat only gave one flash at 1 per beat).
+        // Colour sequence main → accent → third → cold white; the build end stays cold white.
+        // A white flash lasts one frame; a colour flash two, or the eye can't tell the colour.
+        let flashIdx = Int((Double(beatIdx) + Double(phase)) * max(rate, 0.5))
+        let seq: [RGB] = buildEnd ? [coldWhite] : [dom, acc, to.alt, coldWhite].map { isRed($0) ? coldWhite : $0 }
+        let strobeColor = seq[flashIdx % seq.count]
+        if rate > 0, flashIdx != lastFlash { lastFlash = flashIdx; flashLeft = strobeColor == coldWhite ? 1 : 2 }
+        let strobeOn = rate > 0 && flashLeft > 0
+        if flashLeft > 0 { flashLeft -= 1 }
         director.update(s, profile: settings.profile, strobing: rate > 0, dt: dt, sectionBeats: sectionBeats)
 
         let dark = settings.darkness
@@ -297,19 +315,15 @@ public final class ShowEngine {
 
         // Build end: cold-white strobe. Drop: colour strobe (main / accent, a cold-white flash every 4th),
         // never saturated red (seizure risk of its own, BT.1702)
-        let flashN = flashIdx
-        var strobeColor = coldWhite
-        if s.section == .drop, flashN % 4 != 3 {
-            let col = flashN % 2 == 0 ? dom : acc
-            strobeColor = isRed(col) ? coldWhite : col
-        }
         var frame = [RGB](repeating: .zero, count: pixels.count)
         let white = RGB(1, 1, 1)
-        var holdOn = false
+        var holdOn = false, holdColor = coldWhite
         if manual.strobeHold {
             let idx = Int(t * min(director.maxFlashHz, 2 + 8 * Double(settings.strobe)))
-            holdOn = idx != lastHoldFlash                     // one frame per flash, like the auto strobe (whole ceiling)
-            lastHoldFlash = idx
+            if manual.colorStrobe { holdColor = [dom, acc, to.alt][idx % 3] }
+            if idx != lastHoldFlash { lastHoldFlash = idx; holdLeft = manual.colorStrobe ? 2 : 1 }   // whole ceiling at once
+            holdOn = holdLeft > 0
+            if holdLeft > 0 { holdLeft -= 1 }
         }
         for p0 in pixels {
             var p = p0, cp = c
@@ -343,7 +357,7 @@ public final class ShowEngine {
                 let run = hsv(frac(Double(p.h) * 0.5 + Double(lnI) / 3 + absBeats / 2), 1, 0.35)   // rainbow racing between flashes
                 col = fr > 0 && frac(x) < 0.4 ? flash : run
             }
-            if manual.strobeHold { col = director.strobeAllowed ? (holdOn ? coldWhite : .zero) : dom * (holdOn ? 1 : 0.1) }
+            if manual.strobeHold { col = director.strobeAllowed ? (holdOn ? holdColor : .zero) : dom * (holdOn ? 1 : 0.1) }
             frame[p.index] = col.clamped(lowerBound: .zero, upperBound: white)
         }
 
@@ -422,13 +436,18 @@ public final class ShowEngine {
     /// One look per track, picked from the families that fit its feel, then kept.
     private func updateLook(_ s: MusicState, t: Double) {
         var target: Look
-        if let p = settings.customPalette, p.count >= 2 {
+        if let i = manual.look, Self.palette.indices.contains(i) {
+            target = (Self.palette[i].0, Self.palette[i].1, Self.palette[i].2)
+        } else if let p = settings.customPalette, p.count >= 2 {
             target = (p[0], p[1], p.count > 2 ? p[2] : p[1])
         } else if let p = settings.artworkPalette, p.count >= 2 {
             target = (p[0], p[1], p.count > 2 ? p[2] : p[1])
         } else {
             let established = s.beatCount - s.trackStartBeat >= 16 || lookTrack == -1
             let skipped = manual.paletteShift != lookShift
+            // The analyzer restarts its count after a long silence (an audio drop-out, a pause): same music, same look.
+            // Only a detected new track (the count going up) changes it.
+            if s.trackID < lookTrack, !skipped { lookTrack = s.trackID; return }
             guard s.trackID != lookTrack || skipped, established, !(manual.lockLook && !skipped && lookTrack != -1) else { return }
             if skipped, !lookName.isEmpty { settings.dislikedLooks.insert(lookName) }   // "other colours" = don't show me that one again
             let fam = Self.palette
@@ -462,10 +481,7 @@ public final class ShowEngine {
         var (dom, acc, alt) = l
         if s.section == .drop, Int(sectionBeats / 32) % 2 == 0 { swap(&dom, &acc) }
         if s.section == .breakdown || s.section == .intro { acc = lerp(acc, dom, 0.5) }
-        // Red is the drop colour, but saturated red flashes are a seizure trigger of their own (BT.1702): club/festival only
-        let redOK = settings.profile == .club || settings.profile == .festival
-        if s.section == .drop, s.mood == .intense, redOK { acc = hex(0xFF0020) }
-        return (dom, acc, alt)
+        return (dom, acc, alt)    // a track keeps its own colours all the way through: no foreign colour on drops
     }
 
     // MARK: - Scenes
@@ -475,6 +491,25 @@ public final class ShowEngine {
         guard c.s.section == .drop, c.sinceSection > 0.4 else { return 0 }
         let inPhrase = c.sectionBeats.truncatingRemainder(dividingBy: 32)
         return inPhrase < 1 ? c.pulse : 0
+    }
+
+    /// Names of the scenes a section can play, for the desk (same order as `anims`).
+    public static func sceneNames(_ s: Section) -> [String] {
+        anims(s).map { a in
+            switch a {
+            case .pool: "Flaque de lumière"; case .slowWave: "Vagues lentes"; case .slowBeam: "Phare lent"; case .stars: "Étoiles"
+            case .plasma: "Plasma"; case .aurora: "Aurore"; case .drift: "Dérive"
+            case .comet: "Comètes"; case .ripple: "Ronds dans l'eau"; case .wave: "Vagues"; case .segments: "Segments"
+            case .snake: "Serpent"; case .rain: "Pluie"; case .bounce: "Balle"; case .checker: "Damier"; case .eq: "Égaliseur"
+            case .wave2: "Vagues 2 couleurs"; case .chase: "Poursuite"; case .mirrorBeam: "Miroir + phare"; case .segments2: "Segments 2 couleurs"
+            case .converge: "Convergence"; case .pingpong: "Ping-pong"; case .spiral: "Spirale"; case .wipe: "Volet de couleur"
+            case .stack: "Mesure comptée"; case .trio: "Trio"
+            case .rise: "Remplissage"; case .scanner: "Scanner"; case .ladder: "Échelle"; case .squeeze: "Étau"; case .closing: "Fermeture"
+            case .slam: "Claque"; case .sweep: "Barre qui traverse"; case .burst: "Éclatement"; case .zipper: "Fermeture éclair"
+            case .roll: "Roulement"; case .chase8: "Poursuite croches"; case .blocks: "Blocs"; case .snakeFast: "Serpent rapide"
+            case .shock: "Onde de choc"; case .rainFast: "Pluie rapide"
+            }
+        }
     }
 
     /// Scenes each section can play, one per 8-bar phrase in a per-track order.
@@ -587,7 +622,7 @@ public final class ShowEngine {
             let blast = lerp(c.acc, c.dom, k) * (1 - 0.5 * k)
             return (blast, .zero, .zero)
         }
-        if c.drive > 0.6, [.verse, .chorus, .drop].contains(key.section) { return follow(c, p, key) }
+        if c.drive > 0.6, manual.scene == nil, [.verse, .chorus, .drop].contains(key.section) { return follow(c, p, key) }
         let list = Self.anims(key.section)
         let anim = list[min(max(0, key.variant), list.count - 1)]
         let ln = lane(p)

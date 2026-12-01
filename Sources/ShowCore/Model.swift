@@ -133,6 +133,10 @@ public struct ManualState {
     public var paletteShift = 0
     public var lockLook = false       // keep the current colours across track changes
     public var dropAt: Double?        // analyzer time of a manual drop
+    public var section: Section?      // moment forced by hand (nil = follow the music)
+    public var scene: Int?            // scene forced by hand, index in `ShowEngine.sceneNames(section)`
+    public var look: Int?             // colour trio forced by hand, index in `ShowEngine.looks`
+    public var colorStrobe = false    // the held strobe flashes the look's colours instead of cold white
     public init() {}
 }
 

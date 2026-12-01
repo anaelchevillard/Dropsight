@@ -119,10 +119,12 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         q.sync {
             timer?.cancel(); timer = nil
             player?.stop(); player = nil
+            recorder?.finish()
             timeline = nil; vocal = nil; recorder = nil; zeroSince = nil
         }
     }
 
+    private var lastTrack = 0
     private var fps = 60.0
 
     /// 30 fps when the Wi-Fi struggles: fewer packets, fewer late frames.
@@ -195,6 +197,13 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         let colors = engine.render(st, at: t)
         outputs.send(engine: engine, colors: colors, state: st, audioSync: audioSync, peak: t - st.lastKick < 0.05)
         if st.beatCount != lastBeat { recorder?.beat(st); lastBeat = st.beatCount }
+        if st.trackID != lastTrack {     // in the log, to check track changes against what was really playing
+            if st.trackID > lastTrack {
+                let line = String(format: "Nouveau morceau détecté (n°%d) à %.0f s", st.trackID, st.time)
+                DispatchQueue.main.async { ShowController.log(line) }
+            }
+            lastTrack = st.trackID
+        }
         tick += 1
         if tick % 4 == 0 {
             let snap = Snapshot(state: st, colors: colors, silentInput: zeroSince.map { now - $0 } ?? 0,
@@ -345,7 +354,8 @@ final class SessionRecorder {
         let base = url.deletingPathExtension()
         let fmt = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 1)!
         let aac: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: sr, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96000]
-        file = try? AVAudioFile(forWriting: base.appendingPathExtension("m4a"), settings: aac,
+        // CAF stays readable even if the app is killed mid-recording (an .m4a needs closing to be readable)
+        file = try? AVAudioFile(forWriting: base.appendingPathExtension("caf"), settings: aac,
                                 commonFormat: .pcmFormatFloat32, interleaved: false)
         format = fmt
         let l = base.appendingPathExtension("labels")
@@ -374,6 +384,14 @@ final class SessionRecorder {
         fh = try? FileHandle(forWritingTo: url)
     }
 
+    /// Flushes and closes the audio file (pending encodes first).
+    func finish() {
+        encoder.sync {
+            if #available(macOS 15, *) { file?.close() }
+            file = nil
+        }
+    }
+
     deinit { try? fh?.close(); try? labels?.close() }
 
     private func write(_ obj: [String: Any]) {
@@ -384,7 +402,7 @@ final class SessionRecorder {
     func beat(_ s: MusicState) {
         write(["t": s.time, "bpm": s.bpm, "section": s.section.rawValue, "level": s.level, "lufs": s.loudness,
                "bass": s.bass, "mid": s.mid, "high": s.high, "vocals": s.vocals, "key": s.key,
-               "mood": s.mood.rawValue, "style": s.style, "downbeat": s.beatInBar == 0])
+               "mood": s.mood.rawValue, "style": s.style, "downbeat": s.beatInBar == 0, "track": s.trackID])
     }
 
     func event(_ name: String, _ s: MusicState) {
