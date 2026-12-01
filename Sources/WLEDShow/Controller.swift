@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import QuartzCore
 import ServiceManagement
@@ -25,6 +26,9 @@ final class ShowController: ObservableObject {
     @AppStorage("latencyMs") var latencyMs = 40.0 { didSet { apply() } }
     @AppStorage("blackoutBeforeDrop") var blackoutBeforeDrop = true { didSet { apply() } }
     @AppStorage("darkness") var darkness = 0.7 { didSet { apply() } }
+    @AppStorage("diffuser") var diffuser = false { didSet { apply() } }
+    @AppStorage("turnOffOnStop") var turnOffOnStop = false
+    @AppStorage("strobeAmount") var strobeAmount = 0.5 { didSet { apply() } }
     @AppStorage("audioSync") var audioSync = false { didSet { apply() } }
     @AppStorage("useCustomPalette") var useCustomPalette = false { didSet { apply() } }
     @AppStorage("customPalette") var customPaletteHex = "FF0080,FF6A00,FFD000,00E5FF" { didSet { apply() } }
@@ -39,7 +43,21 @@ final class ShowController: ObservableObject {
 
     // Runtime
     @Published var running = false
-    @Published var status = ""
+    @Published var status = "" { didSet { if !status.isEmpty { Self.log(status) } } }
+
+    /// ~/Library/Logs/wLED Music Show.log: what the app told the user, to understand a problem after a party.
+    /// Crashes themselves are in ~/Library/Logs/DiagnosticReports (written by macOS).
+    static let logURL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Logs/wLED Music Show.log")
+
+    static func log(_ line: String) {
+        let text = "\(ISO8601DateFormatter().string(from: Date())) \(line)\n"
+        if let h = try? FileHandle(forWritingTo: logURL) {
+            h.seekToEndOfFile(); h.write(Data(text.utf8)); try? h.close()
+        } else {
+            try? Data(text.utf8).write(to: logURL)
+        }
+    }
     @Published var music = MusicState()
     @Published var colors: [RGB] = []
     @Published var history: [HistoryPoint] = []
@@ -48,8 +66,12 @@ final class ShowController: ObservableObject {
     @Published var blackout = false
     @Published var strobeHold = false
     @Published var freeze = false
+    @Published var keepLook = false
+    private var dislikedLooks: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "dislikedLooks") ?? [])
     @Published var midiLearn: ShowAction?
     @Published var midiMap: [Int: ShowAction] = [:] { didSet { save(midiMap, "midiMap") } }
+    @Published var ccMap: [Int: Fader] = [:] { didSet { save(ccMap, "ccMap") } }
+    @Published var faderLearn: Fader?
     @Published var showOnboarding = false
     @Published var calibrating = false
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -59,6 +81,7 @@ final class ShowController: ObservableObject {
 
     private lazy var pipeline = ShowPipeline { [weak self] s in self?.receive(s) }
     private var midi: MIDIInput?
+    private var monitor: Task<Void, Never>?
     private var osc: OSCServer?
     private var hotkeys: HotKeys?
     private var historyID = 0
@@ -67,6 +90,7 @@ final class ShowController: ObservableObject {
     init() {
         zones = load("zones") ?? []
         setups = load("setups") ?? [:]
+        ccMap = load("ccMap") ?? [:]
         midiMap = load("midiMap") ?? Dictionary(uniqueKeysWithValues: ShowAction.allCases.enumerated().map { (36 + $0.offset, $0.element) })
         // Migrate the 1.0 single-WLED settings
         if zones.isEmpty, let host = UserDefaults.standard.string(forKey: "host"), !host.isEmpty {
@@ -99,6 +123,9 @@ final class ShowController: ObservableObject {
         s.profile = profile
         s.blackoutBeforeDrop = blackoutBeforeDrop
         s.darkness = Float(darkness)
+        s.dislikedLooks = dislikedLooks
+        s.diffuser = diffuser
+        s.strobe = Float(strobeAmount)
         s.customPalette = useCustomPalette ? customPalette : nil
         s.artworkPalette = useArtwork && source == "file" ? track?.palette : nil
         return s
@@ -121,6 +148,27 @@ final class ShowController: ObservableObject {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        loadFile(url)
+    }
+
+    /// Built-in demo DJ set (synthetic): try the effects and the strip setup without music.
+    func loadDemo() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Démo DJ set.wav")
+        do {
+            let fmt = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
+            let samples = DemoSet.render(sampleRate: 48000)
+            let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(samples.count))!
+            buf.frameLength = buf.frameCapacity
+            samples.withUnsafeBufferPointer { buf.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+            let f = try AVAudioFile(forWriting: url, settings: fmt.settings)
+            try f.write(from: buf)
+        } catch {
+            status = "Démo impossible : \(error.localizedDescription)"; return
+        }
+        loadFile(url)
+    }
+
+    private func loadFile(_ url: URL) {
         loading = 0
         status = "Analyse complète du morceau…"
         Task {
@@ -153,6 +201,7 @@ final class ShowController: ObservableObject {
                 try pipeline.startLive(appID: source.isEmpty ? nil : source, dropBias: Float(dropBias), record: recordSessions)
             }
             running = true
+            monitorNetwork()
             warnedSilence = false
             status = "Show en cours"
         } catch {
@@ -162,6 +211,12 @@ final class ShowController: ObservableObject {
 
     func stop() {
         pipeline.stop()
+        monitor?.cancel()
+        // Hand the LEDs back at once instead of WLED's ~2.5 s realtime timeout
+        let json = turnOffOnStop ? #"{"live":false,"on":false}"# : #"{"live":false}"#
+        for host in Set(zones.filter { $0.kind == .wled && !$0.host.isEmpty }.map(\.host)) {
+            Task { await WLEDInfo.setState(host: host, json) }
+        }
         running = false
         status = "Show arrêté"
     }
@@ -173,6 +228,10 @@ final class ShowController: ObservableObject {
         colors = s.colors
         playerTime = s.playerTime
         playerDuration = s.playerDuration
+        if s.dislikedLooks != dislikedLooks {
+            dislikedLooks = s.dislikedLooks
+            UserDefaults.standard.set(Array(dislikedLooks), forKey: "dislikedLooks")
+        }
         historyID += 1
         history.append(HistoryPoint(id: historyID, t: CACurrentMediaTime(), level: s.state.level, bpm: s.state.bpm, section: s.state.section))
         if history.count > 1800 { history.removeFirst(history.count - 1800) }
@@ -268,13 +327,39 @@ final class ShowController: ObservableObject {
         z.start = s.0; z.end = s.1
     }
 
-    func checkDevices() async {
-        for z in zones where z.kind == .wled && !z.host.isEmpty {
+    /// Reachability, round-trip time, Wi-Fi signal and power limit of every WLED. Returns the worst round trip (s).
+    @discardableResult
+    func checkDevices() async -> Double {
+        var worst = 0.0
+        for host in Set(zones.filter { $0.kind == .wled && !$0.host.isEmpty }.map(\.host)) {
+            let t0 = CACurrentMediaTime()
+            let text: String
             do {
-                let info = try await WLEDInfo.fetch(host: z.host)
-                deviceStatus[z.id] = "✓ \(info.name) — \(info.leds.count) LEDs"
+                let info = try await WLEDInfo.fetch(host: host)
+                let rtt = CACurrentMediaTime() - t0
+                worst = max(worst, rtt)
+                var parts = ["✓ \(info.name)", "\(Int(rtt * 1000)) ms"]
+                if let s = info.wifi?.signal { parts.append("Wi-Fi \(s) %") }
+                if let p = info.leds.maxpwr, p > 0 { parts.append(String(format: "limite %.1f A", Double(p) / 1000)) }
+                if rtt > 0.06 { parts.append("réseau lent : 30 images/s") }
+                text = parts.joined(separator: " · ")
             } catch {
-                deviceStatus[z.id] = "✗ injoignable"
+                worst = .infinity
+                text = "✗ injoignable"
+            }
+            for z in zones where z.host == host { deviceStatus[z.id] = text }
+        }
+        return worst
+    }
+
+    /// While the show runs: checks the network every 5 s and drops to 30 fps if the Wi-Fi is slow.
+    private func monitorNetwork() {
+        monitor?.cancel()
+        monitor = Task { [weak self] in
+            while !Task.isCancelled, let self, self.running {
+                let rtt = await self.checkDevices()
+                self.pipeline.setFPS(rtt > 0.06 ? 30 : 60)
+                try? await Task.sleep(for: .seconds(5))
             }
         }
     }
@@ -317,6 +402,10 @@ final class ShowController: ObservableObject {
             pipeline.manual { m, _ in m.freeze = v }
         case .palette:
             pipeline.manual { m, _ in m.paletteShift += 1 }
+        case .keepLook:
+            keepLook.toggle()
+            let v = keepLook
+            pipeline.manual { m, _ in m.lockLook = v }
         }
     }
 
@@ -330,6 +419,7 @@ final class ShowController: ObservableObject {
         case .blackout: blackout
         case .strobe: strobeHold
         case .freeze: freeze
+        case .keepLook: keepLook
         default: false
         }
     }
@@ -363,6 +453,7 @@ final class ShowController: ObservableObject {
                              onClockBeat: { [weak self] host, bpm in
                                  self?.pipeline.analysisTime(host: host) { an, t in an.externalBeat(at: t, bpm: bpm) }
                              })
+            midi?.onCC = { [weak self] cc, v in self?.midiCC(cc, v) ?? false }
         }
         if oscEnabled, let port = UInt16(exactly: oscPort) {
             do { osc = try OSCServer(port: port) { [weak self] addr, args in self?.oscMessage(addr, args) } } catch {
@@ -370,6 +461,31 @@ final class ShowController: ObservableObject {
             }
         }
         if hotkeysEnabled { hotkeys = HotKeys { [weak self] a in self?.perform(a) } }
+    }
+
+    func fader(_ f: Fader) -> Binding<Double> {
+        switch f {
+        case .intensity: Binding(get: { self.brightness }, set: { self.brightness = max(0.05, $0) })
+        case .darkness: Binding(get: { self.darkness }, set: { self.darkness = $0 })
+        case .strobe: Binding(get: { self.strobeAmount }, set: { self.strobeAmount = $0 })
+        }
+    }
+
+    func setAmbiance(_ a: Ambiance) {
+        let v = a.values
+        darkness = v.darkness; profile = v.profile; brightness = v.brightness; strobeAmount = v.strobe
+    }
+
+    private func midiCC(_ cc: Int, _ v: Int) -> Bool {
+        if let f = faderLearn {
+            ccMap = ccMap.filter { $0.value != f }
+            ccMap[cc] = f
+            faderLearn = nil
+            return true
+        }
+        guard let f = ccMap[cc] else { return false }
+        fader(f).wrappedValue = Double(v) / 127
+        return true
     }
 
     private func midiNote(_ n: Int) {

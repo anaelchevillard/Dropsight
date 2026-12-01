@@ -190,6 +190,14 @@ struct ControlsView: View {
                         Button(c.midiLearn == a ? "Appuie sur un pad…" : "Apprendre") { c.midiLearn = a }
                     }
                 }
+                ForEach(Fader.allCases) { f in
+                    HStack {
+                        Text("Fader \(f.rawValue)")
+                        Spacer()
+                        Text(c.ccMap.first { $0.value == f }.map { "CC \($0.key)" } ?? "—").foregroundStyle(.secondary)
+                        Button(c.faderLearn == f ? "Bouge un potard…" : "Apprendre") { c.faderLearn = f }
+                    }
+                }
             }
             SwiftUI.Section("OSC (TouchOSC, logiciels VJ…)") {
                 Toggle("Activer", isOn: $c.oscEnabled)

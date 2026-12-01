@@ -11,6 +11,7 @@ struct Snapshot {
     var silentInput: Double        // seconds of pure digital silence from the tap (= permission missing?)
     var playerTime: Double?
     var playerDuration: Double?
+    var dislikedLooks: Set<String>
 }
 
 /// Audio → analyzer (or pre-analyzed timeline) → show engine → WLED / Art-Net / sACN, all on one serial queue.
@@ -94,7 +95,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
             analyzer = MusicAnalyzer(sampleRate: sr)
             analyzer.dropBias = dropBias
             vocal = VocalDetector(sampleRate: sr) { [weak self] v in self?.q.async { self?.analyzer.vocals = v } }
-            recorder = record ? SessionRecorder() : nil
+            recorder = record ? SessionRecorder(audioSampleRate: sr) : nil
             syncWall = CACurrentMediaTime()
             startTimer()
         }
@@ -122,9 +123,20 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         }
     }
 
+    private var fps = 60.0
+
+    /// 30 fps when the Wi-Fi struggles: fewer packets, fewer late frames.
+    func setFPS(_ f: Double) {
+        q.async { [self] in
+            guard f != fps else { return }
+            fps = f
+            if timer != nil { timer?.cancel(); startTimer() }
+        }
+    }
+
     private func startTimer() {
         let t = DispatchSource.makeTimerSource(flags: .strict, queue: q)
-        t.schedule(deadline: .now(), repeating: 1.0 / 60, leeway: .milliseconds(2))
+        t.schedule(deadline: .now(), repeating: 1.0 / fps, leeway: .milliseconds(2))
         t.setEventHandler { [weak self] in self?.renderFrame() }
         t.resume()
         timer = t
@@ -159,6 +171,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         let id = signposter.beginInterval("analyze")
         analyzer.process(samples)
         signposter.endInterval("analyze", id)
+        recorder?.audio(samples)
         vocal?.feed(samples)
         syncT = analyzer.state.time
         syncWall = host + Double(samples.count) / sr
@@ -185,7 +198,8 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         tick += 1
         if tick % 4 == 0 {
             let snap = Snapshot(state: st, colors: colors, silentInput: zeroSince.map { now - $0 } ?? 0,
-                                playerTime: player?.currentTime, playerDuration: player?.duration)
+                                playerTime: player?.currentTime, playerDuration: player?.duration,
+                                dislikedLooks: engine.settings.dislikedLooks)
             let cb = onUpdate
             DispatchQueue.main.async { cb(snap) }
         }
@@ -317,9 +331,35 @@ final class VocalDetector: NSObject, SNResultsObserving {
 
 // MARK: - Session recording (to tune the analysis on real tracks)
 
+/// Session log (.jsonl). Live sessions also keep the audio (.m4a) and the desk feedback as `.labels`
+/// (`<seconds> drop|notdrop`), so `ShowEval` can score the detection on real sets.
 final class SessionRecorder {
     private let fh: FileHandle?
+    private var labels: FileHandle?
+    private var file: AVAudioFile?
+    private var format: AVAudioFormat?
     let url: URL
+
+    convenience init(audioSampleRate sr: Double) {
+        self.init()
+        let base = url.deletingPathExtension()
+        let fmt = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 1)!
+        let aac: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: sr, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96000]
+        file = try? AVAudioFile(forWriting: base.appendingPathExtension("m4a"), settings: aac,
+                                commonFormat: .pcmFormatFloat32, interleaved: false)
+        format = fmt
+        let l = base.appendingPathExtension("labels")
+        FileManager.default.createFile(atPath: l.path, contents: nil)
+        labels = try? FileHandle(forWritingTo: l)
+    }
+
+    func audio(_ samples: [Float]) {
+        guard let file, let format, !samples.isEmpty,
+              let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
+        b.frameLength = b.frameCapacity
+        samples.withUnsafeBufferPointer { b.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+        try? file.write(from: b)
+    }
 
     init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -331,7 +371,7 @@ final class SessionRecorder {
         fh = try? FileHandle(forWritingTo: url)
     }
 
-    deinit { try? fh?.close() }
+    deinit { try? fh?.close(); try? labels?.close() }
 
     private func write(_ obj: [String: Any]) {
         guard let d = try? JSONSerialization.data(withJSONObject: obj) else { return }
@@ -346,5 +386,7 @@ final class SessionRecorder {
 
     func event(_ name: String, _ s: MusicState) {
         write(["t": s.time, "event": name, "section": s.section.rawValue])
+        let label = name == "manual-drop" ? "drop" : name == "not-a-drop" ? "notdrop" : nil
+        if let label { labels?.write(Data(String(format: "%.2f %@\n", s.time, label).utf8)) }
     }
 }

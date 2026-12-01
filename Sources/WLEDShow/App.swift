@@ -52,6 +52,8 @@ struct ShowTab: View {
                     }
                     if c.source == "file" {
                         Button(c.track == nil ? "Choisir un fichier…" : "Changer de fichier…") { c.chooseFile() }
+                        Button("Set de démo") { c.loadDemo() }
+                            .help("Un set DJ de synthèse de 2 min (montée, faux drop, drop, transition) pour essayer les effets sans musique")
                         if let p = c.loading { ProgressView(value: p) }
                         if let t = c.track {
                             Text("\(t.title)\(t.artist.isEmpty ? "" : " — \(t.artist)")").bold()
@@ -62,11 +64,18 @@ struct ShowTab: View {
                     }
                 }
                 SwiftUI.Section("Rendu") {
+                    Picker("Ambiance", selection: Binding(get: { Ambiance?.none }, set: { if let a = $0 { c.setAmbiance(a) } })) {
+                        Text("—").tag(Ambiance?.none)
+                        ForEach(Ambiance.allCases) { Text($0.rawValue).tag(Ambiance?.some($0)) }
+                    }
+                    .pickerStyle(.segmented)
                     Picker("Intensité", selection: $c.profile) { ForEach(Profile.allCases) { Text($0.rawValue).tag($0) } }
                     Slider(value: $c.brightness, in: 0.05...1) { Text("Luminosité") }
                     Slider(value: $c.gamma, in: 1...3, step: 0.1) { Text("Gamma \(c.gamma, specifier: "%.1f")") }
                     Slider(value: $c.darkness, in: 0...1) { Text("Obscurité") } minimumValueLabel: { Text("Pièce éclairée") } maximumValueLabel: { Text("Club dans le noir") }
+                    Toggle("LEDs derrière un voile / diffuseur (formes larges, traînées longues)", isOn: $c.diffuser)
                     Toggle("Blackout juste avant le drop", isOn: $c.blackoutBeforeDrop)
+                    Toggle("Éteindre les LEDs à l'arrêt (sinon WLED reprend son effet)", isOn: $c.turnOffOnStop)
                 }
                 SwiftUI.Section("Synchronisation") {
                     Slider(value: $c.latencyMs, in: -400...400, step: 5) { Text("Avance \(Int(c.latencyMs)) ms") }
@@ -159,12 +168,34 @@ struct ZonePreviews: View {
     var body: some View {
         let layout = c.layout
         VStack(alignment: .leading, spacing: 4) {
+            Text("Vue du plafond").font(.caption2).foregroundStyle(.secondary)
+            CeilingPreview(positions: layout.positions, colors: c.colors, diffuser: c.diffuser).frame(height: 150)
             ForEach(Array(layout.zones.enumerated()), id: \.element.id) { i, z in
                 Text(z.name).font(.caption2).foregroundStyle(.secondary)
                 LEDStrip(colors: i < layout.ranges.count && c.colors.count == layout.positions.count ? Array(c.colors[layout.ranges[i]]) : [])
                     .frame(height: 14)
             }
         }
+    }
+}
+
+/// Top view of every LED at its place in the room; blurred like the real thing when behind a diffuser.
+struct CeilingPreview: View {
+    let positions: [SIMD3<Float>]
+    let colors: [RGB]
+    let diffuser: Bool
+    var body: some View {
+        Canvas { ctx, size in
+            guard colors.count == positions.count else { return }
+            let r: CGFloat = diffuser ? 9 : 2.5
+            if diffuser { ctx.addFilter(.blur(radius: 7)) }
+            for (p, col) in zip(positions, colors) where max(col.x, col.y, col.z) > 0.02 {
+                let x = CGFloat(p.x) * size.width, y = CGFloat(p.y) * size.height
+                ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(col.color))
+            }
+        }
+        .background(Color.black)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 }
 
@@ -209,6 +240,14 @@ struct Desk: View {
     @EnvironmentObject var c: ShowController
 
     var body: some View {
+        HStack(spacing: 16) {
+            ForEach(Fader.allCases) { f in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(f.rawValue).font(.caption.bold())
+                    Slider(value: c.fader(f), in: 0...1)
+                }
+            }
+        }
         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 8) {
             ForEach(ShowAction.allCases) { a in
                 Button { c.perform(a) } label: {
@@ -243,6 +282,9 @@ struct AnalysisTab: View {
                 }
                 Text("« DROP ! » quand un drop est raté et « Pas un drop » quand il est détecté à tort : l'app ajuste ses seuils.")
                     .font(.caption).foregroundStyle(.secondary)
+                Text("Les sessions live gardent aussi l'audio (.m4a) et tes « DROP ! » / « Pas un drop » (.labels) : `swift run -c release ShowEval <dossier>` mesure la détection sur tes vrais sets.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Ouvrir le journal de l'app") { NSWorkspace.shared.activateFileViewerSelecting([ShowController.logURL]) }
                 Button("Ouvrir le dossier des sessions") {
                     let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                         .appendingPathComponent("wLED Music Show/Sessions", isDirectory: true)

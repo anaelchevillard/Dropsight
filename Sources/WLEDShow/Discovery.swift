@@ -4,11 +4,14 @@ import Network
 struct WLEDInfo: Decodable {
     let name: String
     let leds: Leds
+    let wifi: Wifi?
     struct Leds: Decodable {
         let count: Int
         let rgbw: Bool?
         let matrix: Matrix?
+        let maxpwr: Int?     // brightness limiter (ABL) budget in mA, 0 = off
     }
+    struct Wifi: Decodable { let signal: Int? }
     struct Matrix: Decodable { let w: Int; let h: Int }
 
     static func fetch(host: String) async throws -> WLEDInfo {
@@ -18,6 +21,16 @@ struct WLEDInfo: Decodable {
         }
         let (data, _) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 3))
         return try JSONDecoder().decode(WLEDInfo.self, from: data)
+    }
+
+    /// POST to the JSON API, e.g. {"live":false} to hand the LEDs back to WLED at once.
+    static func setState(host: String, _ json: String) async {
+        guard let url = URL(string: "http://\(host.trimmingCharacters(in: .whitespaces))/json/state") else { return }
+        var r = URLRequest(url: url, timeoutInterval: 2)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = Data(json.utf8)
+        _ = try? await URLSession.shared.data(for: r)
     }
 }
 

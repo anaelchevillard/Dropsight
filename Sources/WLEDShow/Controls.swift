@@ -1,3 +1,4 @@
+import ShowCore
 import Carbon
 import CoreAudio
 import CoreMIDI
@@ -6,7 +7,7 @@ import Network
 
 /// Live-desk actions, reachable from the UI, global hotkeys, MIDI pads and OSC.
 enum ShowAction: String, CaseIterable, Codable, Identifiable {
-    case tap, drop, notDrop, blackout, strobe, freeze, palette
+    case tap, drop, notDrop, blackout, strobe, freeze, palette, keepLook
     var id: String { rawValue }
 
     var label: String {
@@ -17,7 +18,8 @@ enum ShowAction: String, CaseIterable, Codable, Identifiable {
         case .blackout: "Blackout"
         case .strobe: "Strobe (maintenu)"
         case .freeze: "Figer"
-        case .palette: "Palette suivante"
+        case .palette: "Autres couleurs"
+        case .keepLook: "Garder ces couleurs"
         }
     }
 
@@ -30,6 +32,7 @@ enum ShowAction: String, CaseIterable, Codable, Identifiable {
         case .strobe: "S"
         case .freeze: "F"
         case .palette: "P"
+        case .keepLook: "K"
         }
     }
 
@@ -43,6 +46,27 @@ enum ShowAction: String, CaseIterable, Codable, Identifiable {
         case .strobe: 1
         case .freeze: 3
         case .palette: 35
+        case .keepLook: 40
+        }
+    }
+}
+
+/// Continuous desk controls (UI sliders and MIDI knobs / faders).
+enum Fader: String, CaseIterable, Codable, Identifiable {
+    case intensity = "Intensité", darkness = "Obscurité", strobe = "Strobe"
+    var id: String { rawValue }
+}
+
+/// One-click moods: darkness, profile, brightness, strobe.
+enum Ambiance: String, CaseIterable, Identifiable {
+    case apero = "Apéro", soiree = "Soirée", after = "After", festival = "Festival"
+    var id: String { rawValue }
+    var values: (darkness: Double, profile: Profile, brightness: Double, strobe: Double) {
+        switch self {
+        case .apero: (0.4, .soft, 0.6, 0)
+        case .soiree: (0.7, .club, 0.8, 0.5)
+        case .after: (0.9, .club, 0.6, 0.3)
+        case .festival: (0.6, .festival, 1, 0.9)
         }
     }
 }
@@ -56,6 +80,7 @@ final class MIDIInput {
     private var ticks: [Double] = []
     private var tickCount = 0
     private let onNote: (Int) -> Void
+    var onCC: ((Int, Int) -> Bool)?      // returns true when a fader took the CC
     private let onClockBeat: (Double, Double) -> Void
 
     init(onNote: @escaping (Int) -> Void, onClockBeat: @escaping (Double, Double) -> Void) {
@@ -90,7 +115,7 @@ final class MIDIInput {
         case 0x2:   // MIDI 1.0 channel voice
             let status = (w >> 16) & 0xF0, d1 = Int((w >> 8) & 0x7F), d2 = w & 0x7F
             if status == 0x90, d2 > 0 { onNote(d1) }
-            if status == 0xB0, d2 >= 64 { onNote(128 + d1) }
+            if status == 0xB0, onCC?(d1, Int(d2)) != true, d2 >= 64 { onNote(128 + d1) }
         case 0x1:   // system real-time
             switch (w >> 16) & 0xFF {
             case 0xFA, 0xFC:
