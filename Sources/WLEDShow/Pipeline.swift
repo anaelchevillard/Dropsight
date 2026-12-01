@@ -21,6 +21,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
     private lazy var outputs = OutputHub(queue: q)
     private let tap = AudioTap()
     private var timer: DispatchSourceTimer?
+    private var identifyTimer: DispatchSourceTimer?
     private var syncT = 0.0, syncWall = 0.0, tick = 0
     private var latency = 0.0
     private var audioSync = false
@@ -63,6 +64,20 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
     /// Converts a host time (seconds) to analyzer time.
     func analysisTime(host: Double, _ f: @escaping (MusicAnalyzer, Double) -> Void) {
         q.async { [self] in f(analyzer, syncT + (host - syncWall)) }
+    }
+
+    /// Strip setup: lights one strip of a WLED in red (the rest dim) until called with nil.
+    func identify(host: String?, bytes: [UInt8], rgbw: Bool) {
+        q.async { [self] in
+            identifyTimer?.cancel(); identifyTimer = nil
+            outputs.identifyHost = host
+            guard let host else { return }
+            let t = DispatchSource.makeTimerSource(queue: q)
+            t.schedule(deadline: .now(), repeating: 0.2)     // WLED drops realtime data after ~2.5 s without frames
+            t.setEventHandler { [weak self] in self?.outputs.sendRaw(host: host, bytes: bytes, rgbw: rgbw) }
+            t.resume()
+            identifyTimer = t
+        }
     }
 
     func setDropBias(_ b: Float) { q.async { [self] in analyzer.dropBias = b } }
@@ -183,6 +198,13 @@ final class OutputHub {
     private let q: DispatchQueue
     private var conns: [String: NWConnection] = [:]
     private var seq: UInt8 = 0, dmxSeq: UInt8 = 0, syncCounter: UInt8 = 0, frame = 0
+    var identifyHost: String?      // being set up: the show leaves it alone
+
+    func sendRaw(host: String, bytes: [UInt8], rgbw: Bool) {
+        seq = seq % 15 + 1
+        guard let c = conn(host, DDP.port) else { return }
+        for p in DDP.packets(bytes, sequence: seq, rgbw: rgbw, pixelOffset: 0) { c.send(content: p, completion: .idempotent) }
+    }
     private let cid = UUID()
 
     init(queue: DispatchQueue) { q = queue }
@@ -213,7 +235,7 @@ final class OutputHub {
             let bytes = engine.bytes(zone: i, from: colors)
             switch z.kind {
             case .wled:
-                guard let c = conn(z.host, DDP.port) else { continue }
+                guard z.host != identifyHost, let c = conn(z.host, DDP.port) else { continue }
                 for p in DDP.packets(bytes, sequence: seq, rgbw: z.rgbw, pixelOffset: z.offset) {
                     c.send(content: p, completion: .idempotent)
                 }

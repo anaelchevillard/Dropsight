@@ -142,14 +142,17 @@ final class ShowCoreTests: XCTestCase {
         XCTAssertEqual(e.bytes(zone: 1, from: c).count, 80)
     }
 
-    /// 3 strips wired in S (up, down, up) from one WLED.
+    /// 3 strips wired in S (one way, back, one way) from one WLED.
     func testSplitSerpentine() {
         var z = Zone(); z.ledCount = 301; z.offset = 10
-        let s = z.split(into: 3)
+        var s = z.split(into: 3)
         XCTAssertEqual(s.map(\.offset), [10, 110, 210])
         XCTAssertEqual(s.map(\.ledCount), [100, 100, 101])
-        XCTAssertEqual(s.map { $0.end.z > $0.start.z }, [true, false, true])
+        XCTAssertEqual(s.map { $0.end.x > $0.start.x }, [true, false, true])
+        XCTAssertEqual(s[0].id, z.id)
         XCTAssertEqual(Set(s.map(\.id)).count, 3)
+        s[0].ledCount = 90
+        XCTAssertEqual(Zone.chain(s).map(\.offset), [10, 100, 200])
     }
 
     func testProtocols() {

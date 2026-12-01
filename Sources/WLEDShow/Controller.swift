@@ -75,6 +75,10 @@ final class ShowController: ObservableObject {
             zones = [z]
         }
         if zones.isEmpty { var z = Zone(); z.name = "Aperçu"; zones = [z] }
+        // Strips saved by older versions get their order and direction from the cable
+        for host in Set(zones.filter { $0.kind == .wled && !$0.host.isEmpty }.map(\.host)) {
+            if let id = zones.first(where: { $0.host == host })?.id, chain(of: id).count > 1 { replaceChain(of: id, with: chain(of: id)) }
+        }
         apply()
         setupControls()
         discovery.start()
@@ -197,6 +201,60 @@ final class ShowController: ObservableObject {
         if kind != .wled { z.ledCount = 4; z.layout = "DRGBS"; z.universe = kind == .sacn ? 1 : 0; z.role = .accent }
         place(&z)
         zones.append(z)
+    }
+
+    // MARK: Strips (several zones on one WLED chain)
+
+    /// Zones sharing this zone's WLED, in data order.
+    func chain(of id: UUID) -> [Zone] {
+        guard let z = zones.first(where: { $0.id == id }), z.kind == .wled, !z.host.isEmpty else { return zones.filter { $0.id == id } }
+        return zones.filter { $0.kind == .wled && $0.host == z.host }.sorted { $0.offset < $1.offset }
+    }
+
+    private func replaceChain(of id: UUID, with strips: [Zone]) {
+        let old = Set(chain(of: id).map(\.id))
+        let at = zones.firstIndex { old.contains($0.id) } ?? zones.count
+        var z = zones.filter { !old.contains($0.id) }
+        z.insert(contentsOf: Zone.chain(strips), at: min(at, z.count))
+        zones = z
+    }
+
+    func setStripCount(_ n: Int, of id: UUID) {
+        let c = chain(of: id)
+        guard var first = c.first, n != c.count else { return }
+        first.ledCount = c.reduce(0) { $0 + $1.ledCount }
+        replaceChain(of: id, with: first.split(into: n))
+    }
+
+    /// Changes one strip's length; the next strip gives or takes the LEDs so the chain keeps its total.
+    func setLEDs(_ n: Int, of id: UUID) {
+        var c = chain(of: id)
+        guard let i = c.firstIndex(where: { $0.id == id }) else { return }
+        let delta = n - c[i].ledCount
+        if i + 1 < c.count {
+            guard c[i + 1].ledCount - delta >= 1 else { return }
+            c[i + 1].ledCount -= delta
+        }
+        c[i].ledCount = max(1, n)
+        replaceChain(of: id, with: c)
+    }
+
+    /// Lights the strip being set up in red on the real LEDs, the rest of its chain dim white.
+    func identify(_ id: UUID?) {
+        guard let id, let z = zones.first(where: { $0.id == id }), z.kind == .wled, !z.host.isEmpty else {
+            pipeline.identify(host: nil, bytes: [], rgbw: false); return
+        }
+        let c = chain(of: id)
+        let total = c.map { $0.offset + $0.ledCount }.max() ?? 0
+        let px = z.rgbw ? 4 : 3
+        var bytes = [UInt8](repeating: 0, count: total * px)
+        for s in c {
+            for i in s.offset..<(s.offset + s.ledCount) {
+                let v: [UInt8] = s.id == id ? [255, 0, 0] : [12, 12, 12]
+                for k in 0..<3 { bytes[i * px + k] = v[k] }
+            }
+        }
+        pipeline.identify(host: z.host, bytes: bytes, rgbw: z.rgbw)
     }
 
     /// New zones go along successive walls so the room fills up sensibly.

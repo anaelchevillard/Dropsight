@@ -39,22 +39,33 @@ public struct Zone: Codable, Identifiable, Hashable {
     public var layout = "RGB"
     public init() {}
 
-    /// Cuts one LED chain into `count` vertical strips side by side, data flowing from the first LED.
-    /// `serpentine`: strips alternate up/down (wired in S). Leftover LEDs go to the last strip.
-    public func split(into count: Int, firstUp: Bool = true, serpentine: Bool = true) -> [Zone] {
+    /// Cuts one LED chain into `count` strips of equal length (leftover LEDs go to the last one).
+    public func split(into count: Int) -> [Zone] {
         let n = max(1, min(count, ledCount))
         let per = ledCount / n
-        return (0..<n).map { i in
+        let strips = (0..<n).map { i -> Zone in
             var z = self
-            z.id = UUID()
-            z.name = "\(name) · bande \(i + 1)"
-            z.offset = offset + i * per
+            z.id = i == 0 ? id : UUID()
+            z.name = "Bande \(i + 1)"
             z.ledCount = i == n - 1 ? ledCount - per * (n - 1) : per
             z.matrixWidth = 0
-            let x = start.x + (end.x - start.x) * (Float(i) + 0.5) / Float(n)
-            let up = serpentine && i % 2 == 1 ? !firstUp : firstUp
-            let bottom = SIMD3<Float>(x, start.y, 0.05), top = SIMD3<Float>(x, start.y, 0.95)
-            (z.start, z.end) = up ? (bottom, top) : (top, bottom)
+            return z
+        }
+        return Zone.chain(strips)
+    }
+
+    /// Lays out the strips of one LED chain, in data order: consecutive LEDs, parallel on the ceiling,
+    /// wired in S (strip 1 goes one way, strip 2 comes back, ...).
+    /// shortcut: always serpentine, add a toggle if someone wires every strip the same way.
+    public static func chain(_ strips: [Zone]) -> [Zone] {
+        var next = strips.first?.offset ?? 0
+        return strips.enumerated().map { i, s in
+            var z = s
+            z.offset = next
+            next += z.ledCount
+            let y = (Float(i) + 0.5) / Float(strips.count)
+            let a = SIMD3<Float>(0.1, y, 0.95), b = SIMD3<Float>(0.9, y, 0.95)
+            (z.start, z.end) = i % 2 == 0 ? (a, b) : (b, a)
             return z
         }
     }

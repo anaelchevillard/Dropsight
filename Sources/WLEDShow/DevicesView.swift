@@ -6,6 +6,7 @@ struct DevicesView: View {
     @ObservedObject var discovery: WLEDDiscovery   // nested ObservableObject: observed directly so the list refreshes
     @State private var selection: UUID?
     @State private var setupName = ""
+    @State private var identify = true
 
     var body: some View {
         HSplitView {
@@ -35,7 +36,7 @@ struct DevicesView: View {
                     ForEach(c.zones) { z in
                         VStack(alignment: .leading) {
                             Text(z.name).bold().foregroundStyle(z.enabled ? .primary : .secondary)
-                            Text("\(z.kind.rawValue) · \(z.role.rawValue)\(c.deviceStatus[z.id].map { " · \($0)" } ?? "")")
+                            Text("\(z.kind == .wled ? "LEDs \(z.offset)–\(z.offset + z.ledCount - 1)" : z.kind.rawValue) · \(z.role.rawValue)\(c.deviceStatus[z.id].map { " · \($0)" } ?? "")")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         .tag(z.id)
@@ -57,6 +58,11 @@ struct DevicesView: View {
                 }
             }
             .frame(minWidth: 320)
+            .onChange(of: selection) { highlight() }
+            .onChange(of: c.zones) { highlight() }
+            .onChange(of: identify) { highlight() }
+            .onAppear { highlight() }
+            .onDisappear { c.identify(nil) }
             .safeAreaInset(edge: .bottom) {
                 HStack {
                     Menu("Ajouter une zone") {
@@ -71,12 +77,7 @@ struct DevicesView: View {
             }
 
             if let i = c.zones.firstIndex(where: { $0.id == selection }) {
-                ZoneEditor(zone: $c.zones[i], onDelete: { c.zones.remove(at: i); selection = nil },
-                           onSplit: { n, up, serp in
-                               let parts = c.zones[i].split(into: n, firstUp: up, serpentine: serp)
-                               c.zones.replaceSubrange(i...i, with: parts)
-                               selection = parts.first?.id
-                           })
+                ZoneEditor(zone: $c.zones[i], selection: $selection, identify: $identify) { c.zones.remove(at: i); selection = nil }
                     .frame(minWidth: 380)
             } else {
                 Text("Sélectionne une zone pour la régler.\nPlace chaque bande dans la pièce : les ondes de choc et balayages traversent alors la salle.")
@@ -87,13 +88,16 @@ struct DevicesView: View {
     }
 }
 
+extension DevicesView {
+    func highlight() { c.identify(identify ? selection : nil) }
+}
+
 struct ZoneEditor: View {
+    @EnvironmentObject var c: ShowController
     @Binding var zone: Zone
+    @Binding var selection: UUID?
+    @Binding var identify: Bool
     let onDelete: () -> Void
-    let onSplit: (Int, Bool, Bool) -> Void
-    @State private var strips = 3
-    @State private var firstUp = true
-    @State private var serpentine = true
 
     var body: some View {
         Form {
@@ -105,22 +109,10 @@ struct ZoneEditor: View {
                 TextField(zone.kind == .wled ? "IP du WLED" : "IP du nœud DMX", text: $zone.host)
             }
             if zone.kind == .wled {
+                strips
                 SwiftUI.Section("LEDs") {
-                    Stepper("LEDs : \(zone.ledCount)", value: $zone.ledCount, in: 1...4000)
-                    Stepper("Première LED : \(zone.offset)", value: $zone.offset, in: 0...4000)
-                        .help("Pour découper un même WLED en plusieurs zones")
                     Toggle("RGBW (LED blanche dédiée)", isOn: $zone.rgbw)
                     Stepper("Matrice 2D, largeur : \(zone.matrixWidth == 0 ? "non" : "\(zone.matrixWidth)")", value: $zone.matrixWidth, in: 0...256)
-                }
-                SwiftUI.Section("Découper en bandes (plusieurs bandes sur un même câble DATA)") {
-                    Stepper("Bandes : \(strips) (\(zone.ledCount / max(1, strips)) LEDs chacune)", value: $strips, in: 2...12)
-                    Picker("Première bande (côté alimentation)", selection: $firstUp) {
-                        Text("Monte").tag(true); Text("Descend").tag(false)
-                    }.pickerStyle(.segmented)
-                    Toggle("Câblées en S (le sens alterne d'une bande à l'autre)", isOn: $serpentine)
-                    Text("Chaque bande devient une zone, placée verticalement côte à côte. Règle ensuite le rôle et la position de chacune ; si une bande a un nombre de LEDs différent, corrige « LEDs » et « Première LED ».")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("Découper en \(strips) bandes") { onSplit(strips, firstUp, serpentine) }
                 }
             } else {
                 SwiftUI.Section("DMX") {
@@ -133,21 +125,46 @@ struct ZoneEditor: View {
                     Toggle("Canal blanc (W)", isOn: $zone.rgbw)
                 }
             }
-            SwiftUI.Section("Position dans la pièce (0 = gauche/devant/sol, 1 = droite/fond/plafond)") {
-                point("Début", $zone.start)
-                point("Fin", $zone.end)
-            }
             Button("Supprimer la zone", role: .destructive, action: onDelete)
         }
         .formStyle(.grouped)
     }
 
-    private func point(_ name: String, _ p: Binding<SIMD3<Float>>) -> some View {
-        VStack(alignment: .leading) {
-            Text(name).bold()
-            Slider(value: p.x, in: 0...1) { Text("Largeur") }
-            Slider(value: p.y, in: 0...1) { Text("Profondeur") }
-            Slider(value: p.z, in: 0...1) { Text("Hauteur") }
+    /// All strips on this WLED's DATA cable, in order: pick one, it lights red on the real LEDs.
+    private var strips: some View {
+        let chain = c.chain(of: zone.id)
+        let firstID = chain.first?.id
+        return SwiftUI.Section {
+            Stepper("Nombre de bandes : \(chain.count)", value: Binding(get: { chain.count }, set: { n in
+                c.setStripCount(n, of: zone.id)
+                if let f = firstID, !c.zones.contains(where: { $0.id == selection }) { selection = f }
+            }), in: 1...12)
+            ForEach(Array(chain.enumerated()), id: \.element.id) { i, s in
+                Button { selection = s.id } label: {
+                    HStack {
+                        Circle().fill(s.id == zone.id ? Color.red : Color.secondary.opacity(0.4)).frame(width: 10, height: 10)
+                        Text(s.name).bold(s.id == zone.id)
+                        Image(systemName: i % 2 == 0 ? "arrow.right" : "arrow.left").foregroundStyle(.secondary)
+                        Spacer()
+                        Text("LED \(s.offset) → \(s.offset + s.ledCount - 1)").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            HStack {
+                Text("LEDs de « \(zone.name) »")
+                Spacer()
+                TextField("", value: Binding(get: { zone.ledCount }, set: { c.setLEDs($0, of: zone.id) }), format: .number)
+                    .multilineTextAlignment(.trailing).frame(width: 70)
+                Stepper("", value: Binding(get: { zone.ledCount }, set: { c.setLEDs($0, of: zone.id) }), in: 1...4000).labelsHidden()
+            }
+            Toggle("Allumer la bande sélectionnée en rouge sur les LEDs", isOn: $identify)
+        } header: {
+            Text("Bandes sur ce câble DATA")
+        } footer: {
+            Text("Dans l'ordre du câble, en partant de l'alimentation, sens alterné (montage en S). Ajuste les LEDs jusqu'à ce que le rouge s'arrête pile au bout de la bande : la bande suivante prend ou rend la différence.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
