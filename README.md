@@ -26,8 +26,22 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
 - Sections : Intro / Couplet / Refrain (y compris par répétition harmonique) / Montée (risers, roulements de snare, basses coupées) / Drop / Break.
 - Tonalité (FFT 8192, pics spectraux), ambiance (mode × brillance × intensité), style estimé, volume perçu en LUFS, voix (SoundAnalysis).
 - Seuils de drop ajustés par tes retours (« DROP ! » / « Pas un drop »).
+- **Sets DJ (festival, Boiler Room)** :
+  - un drop n'est accepté qu'après au moins 8 temps de break ou de montée, quand le kick et la basse reviennent ensemble ;
+  - une coupure d'une mesure dans le groove n'est pas un drop ;
+  - **faux drop** : si le kick disparaît dans le temps qui suit, on revient en montée ;
+  - montée détectée par les risers, le roulement de snare ou la basse coupée sous le kick ;
+  - **changement de morceau** détecté mesure par mesure (harmonie, timbre du kick, BPM), même pendant un mix en fondu.
 
 **Effets** ([ShowEngine.swift](Sources/ShowCore/ShowEngine.swift))
+- **Danser dans le noir** : réglage « Obscurité ».
+  - Seule une partie des LEDs s'allume (segments, zone principale qui tourne à chaque mesure).
+  - Un budget de lumière par section garde la pièce sombre.
+  - La pleine puissance est réservée aux grands moments : impact du drop, coup toutes les 8 mesures, crash.
+- **Une identité de couleur par morceau** :
+  - 2 couleurs (dominante + accent) choisies selon l'ambiance, ou prises de la pochette ;
+  - fondu de 6 s au changement de morceau ;
+  - les couleurs s'inversent au drop.
 - Zones placées dans la pièce : les ondes de choc partent du centre de la salle.
 - Rôles par zone : Tout, Ambiance, Accents, Strobe/FX, Spectre (y compris matrices 2D).
 - Deux variantes par section qui alternent à chaque phrase, et fondus entre scènes (coupure franche au drop).

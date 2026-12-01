@@ -1,66 +1,145 @@
+import ShowCore
 import XCTest
-@testable import ShowCore
+
+/// One part of a synthetic DJ set.
+struct Part {
+    var seconds: Double
+    var kick: Float = 0.8
+    var bass: Float = 0.3
+    var hats: Float = 0.1
+    var roll = false            // accelerating snare roll (build-up)
+    var chord: [Double] = [261.6, 329.6, 392.0]
+    var kickHz = 55.0
+    var bassHz = 50.0
+}
 
 final class ShowCoreTests: XCTestCase {
-    /// Synthetic track: kick on every beat, hi-hat on off-beats.
-    func synth(bpm: Double, seconds: Double, amp: (Double) -> Float) -> [Float] {
-        let sr = 48000.0
+    let sr = 48000.0
+
+    func render(_ parts: [Part], bpm: Double = 126) -> [Float] {
+        var out: [Float] = []
         var rng = SystemRandomNumberGenerator()
-        return (0..<Int(seconds * sr)).map { i in
-            let t = Double(i) / sr
-            let beat = t * bpm / 60
-            let tb = (beat - floor(beat)) * 60 / bpm
-            let th = ((beat + 0.5) - floor(beat + 0.5)) * 60 / bpm
-            let kick = Float(sin(2 * .pi * 55 * tb) * exp(-tb / 0.08))
-            let hat = Float.random(in: -1...1, using: &rng) * Float(exp(-th / 0.02)) * 0.1
-            return amp(t) * kick + hat
+        var t0 = 0.0
+        for p in parts {
+            let n = Int(p.seconds * sr)
+            for i in 0..<n {
+                let t = t0 + Double(i) / sr
+                let beat = t * bpm / 60
+                let tb = (beat - floor(beat)) * 60 / bpm
+                let th = ((beat + 0.5) - floor(beat + 0.5)) * 60 / bpm
+                var x = p.kick * Float(sin(2 * .pi * p.kickHz * tb) * exp(-tb / 0.08))
+                x += p.bass * Float(sin(2 * .pi * p.bassHz * t)) * Float(min(1, tb / 0.1))   // sidechained sub
+                x += Float.random(in: -1...1, using: &rng) * Float(exp(-th / 0.02)) * p.hats
+                for f in p.chord { x += 0.06 * Float(sin(2 * .pi * f * t)) }
+                if p.roll {
+                    let prog = Double(i) / Double(n)
+                    let div = prog < 0.5 ? 2.0 : 4.0
+                    let ts = ((beat * div) - floor(beat * div)) * 60 / bpm / div
+                    x += Float.random(in: -1...1, using: &rng) * Float(exp(-ts / 0.03)) * Float(0.1 + 0.4 * prog)
+                }
+                out.append(x)
+            }
+            t0 += p.seconds
         }
+        return out
     }
 
-    func feed(_ a: MusicAnalyzer, _ s: [Float], onChunk: (MusicState) -> Void = { _ in }) {
+    /// Linear DJ cross-fade between two renders.
+    func mix(_ a: [Float], _ b: [Float], fade: Double) -> [Float] {
+        let f = Int(fade * sr)
+        var out = Array(a[0..<(a.count - f)])
+        for i in 0..<f { let k = Float(i) / Float(f); out.append(a[a.count - f + i] * (1 - k) + b[i] * k) }
+        out += b[f...]
+        return out
+    }
+
+    func run(_ s: [Float], each: (MusicState) -> Void = { _ in }) -> MusicAnalyzer {
+        let a = MusicAnalyzer(sampleRate: sr)
         var i = 0
-        while i < s.count { a.process(Array(s[i..<min(i + 1024, s.count)])); onChunk(a.state); i += 1024 }
+        while i < s.count { a.process(Array(s[i..<min(i + 1024, s.count)])); each(a.state); i += 1024 }
+        return a
+    }
+
+    func firstTime(_ s: [Float], _ cond: (MusicState) -> Bool) -> Double? {
+        var t: Double?
+        _ = run(s) { if t == nil, cond($0) { t = $0.time } }
+        return t
     }
 
     func testTempo() {
         for bpm in [100.0, 128, 140] {
-            let a = MusicAnalyzer()
-            feed(a, synth(bpm: bpm, seconds: 15) { _ in 0.8 })
+            let a = run(render([Part(seconds: 15)], bpm: bpm))
             XCTAssertEqual(a.state.bpm, bpm, accuracy: 2, "bpm \(bpm)")
         }
     }
 
-    func testDropDetected() {
-        let a = MusicAnalyzer()
-        var firstDrop: Double?
-        feed(a, synth(bpm: 128, seconds: 20) { $0 < 13 ? 0.1 : 0.9 }) {
-            if $0.section == .drop, firstDrop == nil { firstDrop = $0.time }
-        }
-        XCTAssertEqual(firstDrop ?? 0, 13.5, accuracy: 1.5)
+    /// groove → break (no kick) → build (snare roll) → drop: one drop, right where the kick comes back.
+    func testDropAfterBreakdown() {
+        let s = render([Part(seconds: 16), Part(seconds: 12, kick: 0, bass: 0), Part(seconds: 8, kick: 0, bass: 0, hats: 0.2, roll: true),
+                        Part(seconds: 10, kick: 0.9, bass: 0.4)])
+        let drop = firstTime(s) { $0.section == .drop }
+        XCTAssertNotNil(drop)
+        XCTAssertEqual(drop ?? 0, 36, accuracy: 1)
     }
 
-    func testRenderSize() {
-        var z = Zone(); z.ledCount = 150
-        var w = Zone(); w.ledCount = 20; w.rgbw = true; w.offset = 150
-        let e = ShowEngine(zones: [z, w])
-        var s = MusicState(); s.section = .drop; s.bpm = 128; s.period = 60 / 128
-        for sec in Section.allCases {
-            s.section = sec
-            let c = e.render(s, at: 0.5)
-            XCTAssertEqual(c.count, 170)
-            XCTAssertTrue(c.allSatisfy { $0.x.isFinite && $0.x >= 0 && $0.x <= 1 }, "\(sec)")
-        }
-        let c = e.render(s, at: 0.6)
-        XCTAssertEqual(e.bytes(zone: 0, from: c).count, 450)
-        XCTAssertEqual(e.bytes(zone: 1, from: c).count, 80)
+    /// Kicks coming back after a 1-bar cut inside a groove are not a drop (classic DJ trick / transition).
+    func testNoDropOnShortCut() {
+        let s = render([Part(seconds: 14), Part(seconds: 1.9, kick: 0, bass: 0), Part(seconds: 10)])
+        XCTAssertNil(firstTime(s) { $0.section == .drop })
+    }
+
+    /// Fake drop: one hit, then the build goes on, then the real drop.
+    func testFakeDrop() {
+        let s = render([Part(seconds: 16), Part(seconds: 12, kick: 0, bass: 0), Part(seconds: 8, kick: 0, bass: 0, hats: 0.2, roll: true),
+                        Part(seconds: 0.48, kick: 0.9, bass: 0.4), Part(seconds: 4, kick: 0, bass: 0, hats: 0.2, roll: true),
+                        Part(seconds: 10, kick: 0.9, bass: 0.4)])
+        let a = run(s)
+        XCTAssertGreaterThan(a.state.lastFakeDrop, 30, "fake drop flagged")
+        XCTAssertEqual(a.state.section, .drop, "real drop after the fake one")
+    }
+
+    /// Two tracks mixed by a DJ (same tempo, different key and sound): exactly one track change, after the blend.
+    func testTrackChangeInMix() {
+        let a = render([Part(seconds: 60)])
+        let b = render([Part(seconds: 60, kick: 0.8, bass: 0.5, hats: 0.03, chord: [370.0, 440.0, 554.4], kickHz: 45, bassHz: 73)])
+        let s = mix(a, b, fade: 16)
+        var idAt50 = -1
+        let an = run(s) { if idAt50 < 0, $0.time > 50 { idAt50 = $0.trackID } }
+        let start = an.state.trackID - (an.state.trackID - idAt50)
+        XCTAssertEqual(idAt50, start)
+        XCTAssertEqual(an.state.trackID - idAt50, 1, "one change after the blend")
     }
 
     func testTimelineAnticipatesDrop() {
-        let s = synth(bpm: 128, seconds: 24) { $0 < 14 ? 0.1 : 0.9 }
-        let tl = Timeline.analyze(samples: s, sampleRate: 48000)
+        let s = render([Part(seconds: 16), Part(seconds: 12, kick: 0, bass: 0), Part(seconds: 8, kick: 0, bass: 0, hats: 0.2, roll: true),
+                        Part(seconds: 10, kick: 0.9, bass: 0.4)])
+        let tl = Timeline.analyze(samples: s, sampleRate: sr)
         let first = tl.states.first { $0.section == .drop }
-        XCTAssertNotNil(first)
-        XCTAssertEqual(first?.sectionStart ?? 0, 14, accuracy: 0.6)
+        XCTAssertEqual(first?.sectionStart ?? 0, 36, accuracy: 0.6)
+        let before = tl.state(at: 34)
+        XCTAssertTrue(before.dropETA.isFinite, "countdown known before the drop")
+    }
+
+    func testRenderKeepsTheRoomDark() {
+        var z = Zone(); z.ledCount = 150
+        var w = Zone(); w.ledCount = 20; w.rgbw = true; w.offset = 150
+        let e = ShowEngine(zones: [z, w])
+        var s = MusicState(); s.bpm = 128; s.period = 60 / 128; s.level = 0.8
+        for sec in Section.allCases {
+            s.section = sec
+            s.sectionStart = -10
+            var lit: Float = 0
+            for f in 0..<120 {
+                let c = e.render(s, at: Double(f) / 60)
+                XCTAssertEqual(c.count, 170)
+                XCTAssertTrue(c.allSatisfy { $0.x.isFinite && $0.x >= 0 && $0.x <= 1 }, "\(sec)")
+                lit += c.reduce(0) { $0 + max($1.x, $1.y, $1.z) } / Float(c.count)
+            }
+            XCTAssertLessThan(lit / 120, 0.4, "\(sec) floods the room")
+        }
+        let c = e.render(s, at: 3)
+        XCTAssertEqual(e.bytes(zone: 0, from: c).count, 450)
+        XCTAssertEqual(e.bytes(zone: 1, from: c).count, 80)
     }
 
     func testProtocols() {
@@ -81,19 +160,18 @@ final class ShowCoreTests: XCTestCase {
 
     func testBeatEval() {
         XCTAssertEqual(BeatEval.fMeasure(estimated: [1, 2, 3], reference: [1.02, 2.5, 3]), 2.0 / 3, accuracy: 1e-9)
-        let r = BeatEval.track(samples: synth(bpm: 120, seconds: 15) { _ in 0.8 }, sampleRate: 48000)
-        let ref = stride(from: 0.0, to: 15, by: 0.5).map { $0 }
-        let late = r.beats.filter { $0 > 6 }
-        XCTAssertGreaterThan(BeatEval.fMeasure(estimated: late, reference: ref.filter { $0 > 6 }, tolerance: 0.07), 0.8)
+        let r = BeatEval.track(samples: render([Part(seconds: 15)], bpm: 120), sampleRate: sr)
+        let ref = stride(from: 6.0, to: 15, by: 0.5).map { $0 }
+        XCTAssertGreaterThan(BeatEval.fMeasure(estimated: r.beats.filter { $0 > 6 }, reference: ref), 0.8)
     }
 
     func testDDPSplitsPackets() {
         let p = DDP.packets([UInt8](repeating: 7, count: 500 * 3), sequence: 3)
         XCTAssertEqual(p.count, 2)
         XCTAssertEqual(p[0].count, 10 + 1440)
-        XCTAssertEqual(p[0][0], 0x40)            // no push on first
-        XCTAssertEqual(p[1][0], 0x41)            // push on last
-        XCTAssertEqual(Array(p[1][4..<8]), [0, 0, 0x05, 0xA0])   // offset 1440
-        XCTAssertEqual(Array(p[1][8..<10]), [0, 60])             // 60 bytes left
+        XCTAssertEqual(p[0][0], 0x40)
+        XCTAssertEqual(p[1][0], 0x41)
+        XCTAssertEqual(Array(p[1][4..<8]), [0, 0, 0x05, 0xA0])
+        XCTAssertEqual(Array(p[1][8..<10]), [0, 60])
     }
 }

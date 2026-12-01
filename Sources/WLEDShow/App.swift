@@ -65,6 +65,7 @@ struct ShowTab: View {
                     Picker("Intensité", selection: $c.profile) { ForEach(Profile.allCases) { Text($0.rawValue).tag($0) } }
                     Slider(value: $c.brightness, in: 0.05...1) { Text("Luminosité") }
                     Slider(value: $c.gamma, in: 1...3, step: 0.1) { Text("Gamma \(c.gamma, specifier: "%.1f")") }
+                    Slider(value: $c.darkness, in: 0...1) { Text("Obscurité") } minimumValueLabel: { Text("Pièce éclairée") } maximumValueLabel: { Text("Club dans le noir") }
                     Toggle("Blackout juste avant le drop", isOn: $c.blackoutBeforeDrop)
                 }
                 SwiftUI.Section("Synchronisation") {
@@ -105,6 +106,13 @@ struct Dashboard: View {
                         .foregroundStyle(c.running ? m.section.color : .gray)
                     if m.section == .buildup, m.dropETA.isFinite {
                         Text("Drop dans ~\(Int(m.dropETA.rounded())) temps").font(.title3.bold()).foregroundStyle(.orange)
+                    }
+                    if c.running {
+                        HStack(spacing: 10) {
+                            Text("Morceau \(m.trackID + 1)").font(.caption.bold())
+                            if m.transition > 0.3 { Text("Transition \(Int(m.transition * 100)) %").font(.caption).foregroundStyle(.purple) }
+                            if m.time - m.lastFakeDrop < 8 { Text("Faux drop").font(.caption.bold()).foregroundStyle(.red) }
+                        }
                     }
                 }
                 Spacer()

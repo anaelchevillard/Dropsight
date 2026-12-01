@@ -45,6 +45,8 @@ public struct EngineSettings {
     public var gamma: Float = 2.2
     public var profile: Profile = .club
     public var blackoutBeforeDrop = true
+    /// 0 = lit room, 1 = club in the dark: share of LEDs lit and the room light budget.
+    public var darkness: Float = 0.7
     public var customPalette: [RGB]?
     public var artworkPalette: [RGB]?
     public init() {}

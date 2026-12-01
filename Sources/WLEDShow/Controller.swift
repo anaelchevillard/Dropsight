@@ -24,6 +24,7 @@ final class ShowController: ObservableObject {
     @AppStorage("profile") var profile = Profile.club { didSet { apply() } }
     @AppStorage("latencyMs") var latencyMs = 40.0 { didSet { apply() } }
     @AppStorage("blackoutBeforeDrop") var blackoutBeforeDrop = true { didSet { apply() } }
+    @AppStorage("darkness") var darkness = 0.7 { didSet { apply() } }
     @AppStorage("audioSync") var audioSync = false { didSet { apply() } }
     @AppStorage("useCustomPalette") var useCustomPalette = false { didSet { apply() } }
     @AppStorage("customPalette") var customPaletteHex = "FF0080,FF6A00,FFD000,00E5FF" { didSet { apply() } }
@@ -93,6 +94,7 @@ final class ShowController: ObservableObject {
         s.gamma = Float(gamma)
         s.profile = profile
         s.blackoutBeforeDrop = blackoutBeforeDrop
+        s.darkness = Float(darkness)
         s.customPalette = useCustomPalette ? customPalette : nil
         s.artworkPalette = useArtwork && source == "file" ? track?.palette : nil
         return s
