@@ -48,6 +48,10 @@ public struct MusicState {
     public var transition: Float = 0         // 0...1, how much a new track is being mixed in
     public var lastFakeDrop = -10.0
     public var kickDensity: Float = 0        // share of the last 8 beats with a kick
+    /// 0...1: the track is a relentless kick loop (techno, Justice, Gesaffelstein…): no verse/chorus to read,
+    /// the light should copy every kick instead
+    public var drive: Float = 0
+    public var lastImpact = -10.0            // the kick slamming back after a cut of a bar or more
     public init() {}
     public var beatInBar: Int { ((beatCount - downbeat) % 4 + 4) % 4 }
 }

@@ -169,6 +169,19 @@ final class ShowCoreTests: XCTestCase {
         XCTAssertGreaterThan(k, 0.8, "sections seen: \(seen)")
     }
 
+    /// Techno: a relentless kick loop turns "drive" on; a 2-bar kick cut gives an impact when the kick slams back.
+    func testKickLoopDriveAndImpact() {
+        let s = render([Part(seconds: 40, kick: 0.9, bass: 0.4, hats: 0.15), Part(seconds: 3.81, kick: 0, bass: 0, hats: 0.15),
+                        Part(seconds: 10, kick: 0.9, bass: 0.4, hats: 0.15)])
+        var driveAt38: Float = 0
+        let a = run(s) { if driveAt38 == 0, $0.time >= 38 { driveAt38 = $0.drive } }
+        XCTAssertGreaterThan(driveAt38, 0.8)
+        XCTAssertEqual(a.state.lastImpact, 43.81, accuracy: 0.6)
+        // a break with no kick lets go of drive
+        let b = render([Part(seconds: 40, kick: 0.9, bass: 0.4), Part(seconds: 12, kick: 0, bass: 0)])
+        XCTAssertLessThan(run(b).state.drive, 0.3)
+    }
+
     func testTimelineAnticipatesDrop() {
         let s = render([Part(seconds: 16), Part(seconds: 12, kick: 0, bass: 0), Part(seconds: 8, kick: 0, bass: 0, hats: 0.2, roll: true),
                         Part(seconds: 10, kick: 0.9, bass: 0.4)])

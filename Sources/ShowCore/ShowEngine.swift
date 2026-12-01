@@ -77,6 +77,10 @@ private struct Ctx {
     var zoneCount: Int
     var diffuser: Bool
     var width: Float      // width of moving shapes (wider behind a diffuser)
+    var drive: Float      // kick-loop track: copy every kick
+    var kickHit: Float    // sharp envelopes of the real onsets (not the beat grid)
+    var snareHit: Float
+    var sinceImpact: Double
 }
 
 /// Turns a `MusicState` into colors for every zone, like a festival LD busking a set:
@@ -101,6 +105,7 @@ public final class ShowEngine {
     private var lookStart = -10.0
     private var lookTrack = -1, lookShift = 0
     private var lookName = ""
+    private var lastFlash = -1, lastHoldFlash = -1
 
     public init(zones: [Zone] = [Zone()]) { setZones(zones) }
 
@@ -194,8 +199,17 @@ public final class ShowEngine {
         let buildEnd = s.section == .buildup && progress >= 0.85 && s.dropETA <= 4 && !s.stop && !(settings.blackoutBeforeDrop && s.dropETA <= 1)
         let dropStart = s.section == .drop && t - s.sectionStart > 0.35 && t - s.sectionStart < 0.35 + 4 * period
         let fader = settings.strobe < 0.05 ? 0 : settings.strobe < 0.35 ? 0.5 : settings.strobe > 0.75 ? 2 : 1
-        let rate = (buildEnd || dropStart) && director.strobeAllowed ? director.rate(period: period, wanted: 4 * fader) : 0
-        let strobeOn = rate > 0 && (beats * rate).truncatingRemainder(dividingBy: 1) < 0.25
+        // Kick-loop tracks: the kick slamming back after a cut, and the last beat of every 4th bar of a groove
+        let driving = s.drive > 0.6 && [.verse, .chorus, .drop].contains(s.section)
+        let impactStrobe = t - s.lastImpact > 0.3 && t - s.lastImpact < 0.3 + 2 * period && s.drive > 0.3
+        let barEnd = driving && barBeat == 3 && bar % 4 == 3
+        let rate = (buildEnd || dropStart || impactStrobe || barEnd) && director.strobeAllowed
+            ? director.rate(period: period, wanted: 4 * fader) : 0
+        // A real strobe is a very short flash: one frame per flash. Freezes the motion, dazzles, but adds little
+        // light to the room, so the dancers stay in the dark.
+        let flashIdx = Int(beats * max(rate, 1))
+        let strobeOn = rate > 0 && flashIdx != lastFlash
+        if rate > 0 { lastFlash = flashIdx }
         director.update(s, profile: settings.profile, strobing: rate > 0, dt: dt, sectionBeats: sectionBeats)
 
         let dark = settings.darkness
@@ -225,7 +239,9 @@ public final class ShowEngine {
             strobeOn: strobeOn, strobeRate: accel, strobeAllowed: director.strobeAllowed,
             blackoutBeforeDrop: settings.blackoutBeforeDrop, subPhase: sub,
             coverage: min(1, baseCoverage * (1.3 - 0.6 * dark)),
-            zoneCount: zones.count, diffuser: settings.diffuser, width: settings.diffuser ? 0.18 : 0.1)
+            zoneCount: zones.count, diffuser: settings.diffuser, width: settings.diffuser ? 0.18 : 0.1,
+            drive: s.drive, kickHit: s.kickStrength * Float(exp(-sinceKick / 0.07)),
+            snareHit: s.snareStrength * Float(exp(-(t - s.lastSnare) / 0.07)), sinceImpact: t - s.lastImpact)
 
         // Scene cross-fades (hard cut into a drop, like a real show)
         let newKey = SceneKey(section: s.section, variant: variant)
@@ -237,7 +253,7 @@ public final class ShowEngine {
 
         // Build end: cold-white strobe. Drop: colour strobe (main / accent, a cold-white flash every 4th),
         // never saturated red (seizure risk of its own, BT.1702)
-        let flashN = Int(beats * max(rate, 1))
+        let flashN = flashIdx
         var strobeColor = coldWhite
         if s.section == .drop, flashN % 4 != 3 {
             let col = flashN % 2 == 0 ? dom : acc
@@ -254,14 +270,16 @@ public final class ShowEngine {
             if rate > 0 { col = strobeOn ? strobeColor : col * 0.15 }
             if manual.strobeHold {
                 let hz = min(director.maxFlashHz, 2 + 8 * Double(settings.strobe))
-                let on = (t * hz).truncatingRemainder(dividingBy: 1) < 0.3
+                let idx = Int(t * hz)
+                let on = idx != lastHoldFlash                    // one frame per flash, like the auto strobe
+                lastHoldFlash = idx
                 col = director.strobeAllowed ? (on ? coldWhite : .zero) : dom * (on ? 1 : 0.1)
             }
             frame[p.index] = col.clamped(lowerBound: .zero, upperBound: white)
         }
 
         // Light budget: the room is never flooded, except for the short "big moments"
-        let bigMoment = (s.section == .drop && (c.sinceSection < 0.4 || phraseHit(c) > 0.3)) || c.crash > 0.5 || manual.strobeHold || rate > 0
+        let bigMoment = (s.section == .drop && (c.sinceSection < 0.4 || phraseHit(c) > 0.3)) || c.crash > 0.5 || manual.strobeHold || rate > 0 || c.sinceImpact < 0.3
         var budget: Float = switch s.section {
         case .silence: 0
         case .intro, .breakdown: 0.10
@@ -283,7 +301,7 @@ public final class ShowEngine {
         case .drop: 0.88
         }
         if settings.diffuser { decay = max(decay, s.section == .drop ? 0.9 : 0.95) }   // long soft trails read better through fabric
-        if rate > 0 { decay = 0.5 }                                                     // strobe stays crisp
+        if rate > 0 || manual.strobeHold { decay = 0 }                                  // a flash leaves no glow
         let fadeOut = pow(decay, Float(max(dt, 1.0 / 120) * 60))
         var out = [RGB](repeating: .zero, count: pixels.count)
         let k = director.intensity * settings.brightness
@@ -443,6 +461,12 @@ public final class ShowEngine {
         let t = Float(c.t)
         let sparkle: Float = !c.diffuser && spark(p.index, c.seed) ? c.hat * s.high * 0.5 : 0
         if key.variant == -1 { return solid(c, p, key.section) }
+        if c.sinceImpact < 0.3, [.verse, .chorus, .drop].contains(key.section) {   // the kick slams back: one hit
+            let k = Float(c.sinceImpact / 0.3)
+            let blast = lerp(c.acc, c.dom, k) * (1 - 0.5 * k)
+            return (blast, .zero, .zero)
+        }
+        if c.drive > 0.6, [.verse, .chorus, .drop].contains(key.section) { return follow(c, p, key) }
 
         switch key.section {
         case .silence:
@@ -532,6 +556,24 @@ public final class ShowEngine {
                 let ch = grid(c, p, .chase)
                 return (c.dom * ch + c.acc * 0.08, .zero, fx)
             }
+        }
+    }
+
+    /// Kick-loop tracks: the light copies the drums, black in between. Kick = main colour,
+    /// snare / clap = accent, synth stabs = a flash of the accent on the whole ceiling.
+    private func follow(_ c: Ctx, _ p: Pixel, _ key: SceneKey) -> (RGB, RGB, RGB) {
+        let stab = c.s.lastHit > c.s.lastKick ? c.hit : 0
+        switch (key.variant + c.s.trackSeed) % 3 {
+        case 0:   // every kick lights the next strip in full, every snare the whole ceiling in the accent
+            let n = max(1, p.strips)
+            let lit: Float = n > 1 ? (p.strip == c.beatIdx % n ? 1 : 0) : 1
+            return (c.dom * c.kickHit * lit, c.acc * c.snareHit * 0.7, c.acc * stab * 0.5)
+        case 1:   // every kick fires a bar from the middle outwards, snares on the far ends
+            let m = grid(c, p, .mirror)
+            let edge: Float = p.h < 0.15 || p.h > 0.85 ? c.snareHit : 0
+            return (c.dom * max(m * c.pulse, c.kickHit * 0.6 * m), c.acc * edge, c.acc * stab * 0.5)
+        default:  // the whole ceiling punches on each kick, short; the accent answers on the snares
+            return (c.dom * c.kickHit, c.acc * c.snareHit * 0.6 * grid(c, p, .chase), c.acc * stab * 0.4)
         }
     }
 

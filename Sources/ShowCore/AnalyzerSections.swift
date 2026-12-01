@@ -147,6 +147,12 @@ extension MusicAnalyzer {
             refSMain += (sn - refSMain) / 32
         }
         let bassRatio = refBMain > 0 ? bRecent / refBMain : 1
+        // Kick loop: 32 beats of near-constant kick at a decent level. Engages over ~4 bars, lets go fast.
+        let loop: Float = beatK.count >= 32 && kickDensity(32) >= 0.85 && state.level > 0.3 ? 1 : 0
+        state.drive += (loop - state.drive) * (loop > state.drive ? 0.06 : 0.25)
+        // Impact: a kick after 4+ kick-less beats (techno cut, DJ trick). Not always a drop, always a hit.
+        let k5 = Array(beatK.suffix(5))
+        if k5.count == 5, k5[4], !k5[0..<4].contains(true) { state.lastImpact = state.beatTime }
         let cur = state.section
         let since = state.beatCount - state.sectionStartBeat
         if recent > refE * 1.1 { everLoud = true }

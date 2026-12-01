@@ -38,6 +38,20 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(zones.settingStripCount(1, of: mid).chain(of: w.id).map(\.ledCount), [300])
     }
 
+    /// Strobe = one-frame flashes: dazzles without lighting the room up.
+    func testStrobeFlashesAreSingleFrames() {
+        var z = Zone(); z.ledCount = 60
+        let e = ShowEngine(zones: [z])
+        e.settings.brightness = 1
+        e.manual.strobeHold = true
+        var s = MusicState(); s.bpm = 128; s.period = 60 / 128; s.section = .chorus
+        var lit = [Bool]()
+        for f in 0..<120 { lit.append((e.render(s, at: Double(f) / 60).first?.z ?? 0) > 0.5) }
+        let flashes = lit.indices.filter { lit[$0] }.count
+        XCTAssertGreaterThan(flashes, 3)
+        XCTAssertFalse(lit.indices.dropFirst().contains { lit[$0] && lit[$0 - 1] }, "no flash lasts two frames")
+    }
+
     func testDemoSetLength() {
         XCTAssertEqual(Double(DemoSet.render(sampleRate: 8000).count) / 8000, 122.48, accuracy: 0.5)
     }
