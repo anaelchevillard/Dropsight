@@ -42,6 +42,9 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
   - 2 couleurs (dominante + accent) choisies selon l'ambiance, ou prises de la pochette ;
   - fondu de 6 s au changement de morceau ;
   - les couleurs s'inversent au drop.
+- **Plafond comme un écran** : avec des bandes parallèles, l'app dessine sur tout le plafond (barre qui balaie, bande par bande, vagues diagonales, onde depuis le centre, faisceau qui tourne).
+- 2 à 4 scènes par section, dans un ordre propre à chaque morceau ; une phrase sur 4 des longues sections est une **respiration en couleur unie**.
+- **Mode diffuseur** (LEDs derrière un voile) : formes larges, traînées longues, pas d'étincelles d'un seul pixel.
 - **Bandes sur un même câble DATA** (Appareils › zone WLED › « Bandes sur ce câble DATA ») : choisis le nombre de bandes ; la bande sélectionnée s'allume en rouge sur les vraies LEDs pour ajuster sa longueur. Ordre et sens sont déduits du câble (montage en S), les effets traversent toutes les bandes dans le même sens.
 - Zones placées dans la pièce : les ondes de choc partent du centre de la salle.
 - Rôles par zone : Tout, Ambiance, Accents, Strobe/FX, Spectre (y compris matrices 2D).
@@ -69,7 +72,11 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
 - Découverte automatique des WLED (mDNS).
 - Configurations enregistrées (Salon, Soirée…).
 - Salle 3D, timeline d'analyse, barre des menus.
-- Pupitre : tap tempo, drop, blackout, strobe, figer, palette. Raccourcis globaux ⌃⌥ + lettre.
+- Pupitre : tap tempo, drop, blackout, strobe, figer, autres couleurs / garder ces couleurs (les palettes refusées ne reviennent plus). Raccourcis globaux ⌃⌥ + lettre.
+- Faders Intensité / Obscurité / Strobe, pilotables par les potards MIDI (apprentissage). Ambiances en un clic : Apéro, Soirée, After, Festival.
+- Vue du plafond (de dessus, floutée en mode diffuseur), **set de démo** intégré pour essayer sans musique.
+- Réseau surveillé toutes les 5 s (latence, Wi-Fi, limite de courant ABL du WLED) ; 30 images/s si le Wi-Fi est lent ; à l'arrêt, les LEDs sont rendues à WLED tout de suite (ou éteintes).
+- Sessions live : audio (.m4a) + tes « DROP ! » / « Pas un drop » (.labels) pour mesurer la détection avec `ShowEval`. Journal : `~/Library/Logs/wLED Music Show.log`.
 - MIDI : pads avec apprentissage, horloge MIDI pour se caler sur un logiciel DJ.
 - OSC (port 9000).
 - Calibration automatique de la latence au micro (gère les enceintes Bluetooth).
