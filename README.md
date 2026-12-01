@@ -44,6 +44,9 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
   - les couleurs s'inversent au drop.
 - **Plafond comme un écran** : avec des bandes parallèles, l'app dessine sur tout le plafond (barre qui balaie, bande par bande, vagues diagonales, onde depuis le centre, faisceau qui tourne).
 - 2 à 4 scènes par section, dans un ordre propre à chaque morceau ; une phrase sur 4 des longues sections est une **respiration en couleur unie**.
+- **Confort des yeux** : pas de flash à chaque temps, des lumières qui montent et descendent en douceur ; le vrai strobe blanc est réservé à la fin des montées et aux premiers temps du drop (fader Strobe, coupé en profils Doux / Sécurité photosensible).
+- Palettes variées sur tout le cercle des couleurs ; deux morceaux de suite n'ont jamais la même couleur principale ; le rouge est gardé pour les drops intenses.
+- Tempo : impulsion locale prédominante (PLP) pour garder la phase sans kick ; dans un mix à deux tempos, le nouveau doit dominer 4 mesures avant d'être adopté.
 - **Mode diffuseur** (LEDs derrière un voile) : formes larges, traînées longues, pas d'étincelles d'un seul pixel.
 - **Bandes sur un même câble DATA** (Appareils › zone WLED › « Bandes sur ce câble DATA ») : choisis le nombre de bandes ; la bande sélectionnée s'allume en rouge sur les vraies LEDs pour ajuster sa longueur. Ordre et sens sont déduits du câble (montage en S), les effets traversent toutes les bandes dans le même sens.
 - Zones placées dans la pièce : les ondes de choc partent du centre de la salle.
