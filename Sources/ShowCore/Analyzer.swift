@@ -113,6 +113,9 @@ public final class MusicAnalyzer {
     var chorusPrints: [[Float]] = []
     var refBMain: Float = 0
     var tensionStart = 0
+    var tensionDensity: Float = 0      // snare onsets per beat over the first 2 bars of the tension span
+    var plp: [Float] = []              // predominant local pulse, frames f-1 ... f+plpAhead
+    var usePLP = true
     var manualDrop = false
     var accSpec = [Float](repeating: 0, count: 16)
     var beatSpec: [[Float]] = []
@@ -143,9 +146,7 @@ public final class MusicAnalyzer {
             return (Int((12 * log2(f / 440)).rounded()) + 69) % 12
         }
         hRing = .init(repeating: 0, count: W * nb)
-        // shortcut: ITU-R BS.1770 K-weighting coefficients are the 48 kHz ones; slightly off at 44.1 kHz.
-        kweight = vDSP.Biquad(coefficients: [1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585,
-                                             1, -2, 1, -1.99004745483398, 0.99007225036621],
+        kweight = vDSP.Biquad(coefficients: Self.kWeighting(sampleRate: sampleRate),
                               channelCount: 1, sectionCount: 2, ofType: Float.self)
         state.trackSeed = Int.random(in: 0..<1000)
     }
@@ -223,11 +224,26 @@ public final class MusicAnalyzer {
         hRing = .init(repeating: 0, count: hRing.count)
         slots = .init(repeating: 0, count: 4)
         frames = 0; silentFrames = 0; everLoud = false; lastDropEnd = -100; lockUntil = -1
-        lufsRing.removeAll(); lufsSum = 0
+        lufsRing.removeAll(); lufsSum = 0; plp.removeAll()
         state.trackID = 0; state.trackStartBeat = 0; state.transition = 0; novelHits = 0; tensionStart = 0
     }
 
     // MARK: - Per hop / per frame
+
+    /// ITU-R BS.1770 K-weighting (shelf + RLB high-pass) for any sample rate: the analog prototypes through the
+    /// bilinear transform, as in libebur128 (gives the standard's 48 kHz table exactly).
+    /// Returns [b0, b1, b2, a1, a2] × 2 sections for vDSP.Biquad.
+    static func kWeighting(sampleRate fs: Double) -> [Double] {
+        var K = tan(.pi * 1681.974450955533 / fs)
+        let Vh = pow(10, 3.999843853973347 / 20), Vb = pow(Vh, 0.4996667741545416), Q1 = 0.7071752369554196
+        var a0 = 1 + K / Q1 + K * K
+        let shelf = [(Vh + Vb * K / Q1 + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q1 + K * K) / a0,
+                     2 * (K * K - 1) / a0, (1 - K / Q1 + K * K) / a0]
+        K = tan(.pi * 38.13547087602444 / fs)
+        let Q2 = 0.5003270373238773
+        a0 = 1 + K / Q2 + K * K
+        return shelf + [1, -2, 1, 2 * (K * K - 1) / a0, (1 - K / Q2 + K * K) / a0]
+    }
 
     func loudness(_ chunk: [Float]) {
         guard var kw = kweight else { return }

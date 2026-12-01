@@ -155,13 +155,17 @@ extension MusicAnalyzer {
         let riser = cSlope > 0.01 || hSlope > 0.01                          // noise sweep / filter opening
         let roll = snRecent >= 6 || (snRecent >= 4 && snRecent > snPrev * 1.8)   // dense or accelerating snare roll
         let rising = eSlope > 0.04
+        // Roll vs. the break's own start: a break with busy percussion is not a build, its doubling is
+        let tb = tensionBeats
+        if (1...8).contains(tb) { tensionDensity = mean(beatS.suffix(tb)) }
+        let densityRoll = tb > 8 && mean(beatS.suffix(2)) >= 1.8 * max(tensionDensity, 0.5)
         let cand: Section
         let noKick = isTension(cur) ? kd8 < 0.6 : kd8 < 0.3                  // hysteresis: stray onsets don't end a break
         if noKick {                                                          // no kick: break or build
             // Slopes only count once the window is free of kicks: the kick stopping itself brightens the sound
             let clean = kd8 == 0
             let stillBuilding = cur == .buildup && since < 32 && eSlope > -0.03
-            cand = (clean && (riser || rising)) || roll || stillBuilding ? .buildup : .breakdown
+            cand = (clean && (riser || rising)) || roll || densityRoll || stillBuilding ? .buildup : .breakdown
         } else if kd4 >= 0.75, kd8 >= 0.75, refBMain > 0, mean(beatB.suffix(4)) / refBMain < 0.55, riser || roll {
             cand = .buildup                                                  // kick roll with the bass filtered out (a whole bar)
         } else if cur == .buildup, since < 32, bassRatio < 0.7, eSlope > -0.03 {
@@ -176,7 +180,8 @@ extension MusicAnalyzer {
         if cand == cur { pending2 = nil; return }
         if cand == pending2 {
             pendingCount += 1
-            if pendingCount >= 4 { setSection(cand) }
+            // the density test already spans 2 beats, so half a bar more makes a full bar of evidence
+            if pendingCount >= (densityRoll && cand == .buildup ? 2 : 4) { setSection(cand) }
         } else {
             pending2 = cand; pendingCount = 1
         }

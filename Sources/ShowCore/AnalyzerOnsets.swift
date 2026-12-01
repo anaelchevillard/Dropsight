@@ -86,6 +86,8 @@ extension MusicAnalyzer {
         if frames % 4 == 0 { chroma() }
         if frames % 24 == 0, !silent { estimateTempo() }
 
+        if usePLP { plpStep(t: t) }
+
         // Beat grid
         if state.bpm > 0 {
             while t >= state.beatTime + state.period {

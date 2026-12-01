@@ -40,6 +40,7 @@ extension MusicAnalyzer {
         if spb >= 0.8, raw < 100 { octaveFactor = 2 } else if spb < 0.4 { octaveFactor = 1 }
         if raw * octaveFactor < 200 { raw *= octaveFactor }
 
+        let hold = state.bpm > 0 && (state.transition > 0.3 || abs(raw - state.bpm) / state.bpm < 0.05)
         if state.time < lockUntil {
             // tap / MIDI tempo wins; still accept a tiny drift correction for tap
             if !phaseLocked, abs(raw - state.bpm) / state.bpm < 0.03 { state.bpm += 0.05 * (raw - state.bpm) }
@@ -47,13 +48,15 @@ extension MusicAnalyzer {
             state.bpm = raw
             state.beatTime = state.lastKick > 0 ? state.lastKick : state.time
             state.tempoSource = "Auto"
-        } else if abs(raw - state.bpm) / state.bpm < 0.05 {
+        } else if abs(raw - state.bpm) / state.bpm < 0.02 {
             state.bpm += 0.15 * (raw - state.bpm)
             candidateHits = 0
             state.tempoSource = "Auto"
-        } else if abs(raw - bpmCandidate) / raw < 0.05 {
+        } else if abs(raw - bpmCandidate) / raw < (hold ? 0.02 : 0.05) {
+            // A DJ blend shows both tempos (and their mixture) in turn: only a tempo that wins 4 bars in a row is the new track
+            bpmCandidate += 0.3 * (raw - bpmCandidate)
             candidateHits += 1
-            if candidateHits >= 6 { state.bpm = raw; candidateHits = 0 }
+            if candidateHits >= (hold ? Int(16 * state.period * fps / 24) : 6) { state.bpm = bpmCandidate; candidateHits = 0 }
         } else {
             bpmCandidate = raw; candidateHits = 1
         }
