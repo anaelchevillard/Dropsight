@@ -353,12 +353,15 @@ final class SessionRecorder {
         labels = try? FileHandle(forWritingTo: l)
     }
 
+    private let encoder = DispatchQueue(label: "session-audio", qos: .utility)
+
+    /// AAC encoding runs off the show queue so a slow encoder never delays a light frame.
     func audio(_ samples: [Float]) {
         guard let file, let format, !samples.isEmpty,
               let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
         b.frameLength = b.frameCapacity
         samples.withUnsafeBufferPointer { b.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
-        try? file.write(from: b)
+        encoder.async { try? file.write(from: b) }
     }
 
     init() {

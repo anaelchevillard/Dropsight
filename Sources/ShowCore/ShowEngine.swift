@@ -11,10 +11,11 @@ struct Director {
     mutating func update(_ s: MusicState, profile: Profile, strobing: Bool, dt: Double, sectionBeats: Float) {
         fatigue = max(0, fatigue + (strobing ? dt : -dt / 3))
         let (cap, base, strobe): (Double, Float, Bool) = switch profile {
+        // WCAG 2.3.1 / ITU-R BT.1702: no more than 3 large-area flashes per second. Only "Festival" goes past it.
         case .soft: (2, 0.6, false)
-        case .club: (6, 0.9, true)
-        case .festival: (10, 1, true)
-        case .safe: (3, 0.7, false)
+        case .club: (3, 0.9, true)
+        case .festival: (6, 1, true)
+        case .safe: (2, 0.7, false)
         }
         maxFlashHz = cap
         strobeAllowed = strobe && fatigue < 20                // never more than ~20 s of strobe in a row
@@ -36,6 +37,8 @@ private struct Pixel {
     let u: Float          // position along the zone 0...1
     let h: Float          // position along the room axis the zone follows: same way for strips wired in S
     let gy: Float         // position across that axis: with parallel strips, (h, gy) maps the ceiling like a screen
+    let strip: Int        // index of the zone among the strips of its WLED chain (0 for a lone zone)
+    let strips: Int       // number of strips in that chain
     let v: Float          // row in a matrix 0...1 (0 = top)
     let pos: SIMD3<Float> // room position
     let d: Float          // distance to the room center 0...1
@@ -119,6 +122,8 @@ public final class ShowEngine {
         pixels = []; ranges = []
         let center = SIMD3<Float>(0.5, 0.5, 0.5)
         for (zi, zone) in zones.enumerated() {
+            let chain = zones.chain(of: zone.id)
+            let strip = chain.firstIndex { $0.id == zone.id } ?? 0
             let startIdx = pixels.count
             let n = max(1, zone.ledCount)
             let w = zone.matrixWidth > 0 ? zone.matrixWidth : n
@@ -134,7 +139,7 @@ public final class ShowEngine {
                 var p = zone.start + (zone.end - zone.start) * u
                 if zone.matrixWidth > 0 { p.z = min(1, p.z + 0.25 * (1 - v)) }
                 let d = min(1, simd_distance(p, center) / 0.866)
-                pixels.append(Pixel(zone: zi, u: u, h: flipped ? 1 - u : u, gy: ax == 0 ? p.y : p.x, v: v, pos: p, d: d, role: zone.role,
+                pixels.append(Pixel(zone: zi, u: u, h: flipped ? 1 - u : u, gy: ax == 0 ? p.y : p.x, strip: strip, strips: chain.count, v: v, pos: p, d: d, role: zone.role,
                                     index: pixels.count, isMatrix: zone.matrixWidth > 0, segs: segs))
             }
             ranges.append(startIdx..<pixels.count)
@@ -177,7 +182,9 @@ public final class ShowEngine {
         var dom = look.dom, acc = look.acc
         if s.section == .drop, Int(sectionBeats / 32) % 2 == 0 { swap(&dom, &acc) }
         if s.section == .breakdown || s.section == .intro { acc = lerp(acc, dom, 0.5) }   // breaks stay mono-color
-        if s.section == .drop, s.mood == .intense { acc = hex(0xFF0020) }                    // red is the drop colour
+        // Red is the drop colour, but saturated red flashes are a seizure trigger of their own (BT.1702): club/festival only
+        let redOK = settings.profile == .club || settings.profile == .festival
+        if s.section == .drop, s.mood == .intense, redOK { acc = hex(0xFF0020) }
 
         let progress = s.buildup
         // Build-ups accelerate (1, 2, 4 steps per beat); the real white strobe is kept for two short moments:
@@ -356,9 +363,9 @@ public final class ShowEngine {
             let f = Float(k - floor(k))
             let x = Int(k) % 2 == 0 ? f : 1 - f
             return max(0, 1 - abs(p.h - x) / c.width)
-        case .chase:          // one strip per beat
-            guard c.zoneCount > 1 else { return c.pulse }
-            return p.zone == c.beatIdx % c.zoneCount ? c.pulse : 0
+        case .chase:          // one strip per beat, in cable order (other zones, e.g. DMX, are not part of it)
+            guard p.strips > 1 else { return c.pulse }
+            return p.strip == c.beatIdx % p.strips ? c.pulse : 0
         case .wave:           // diagonal waves rolling over the ceiling
             return pow(0.5 + 0.5 * sin(2 * .pi * (p.h * 1.5 + p.gy - Float(c.beats * 0.25 * speed))), c.diffuser ? 3 : 6)
         case .ripple:         // a ring from the middle of the ceiling on each beat
@@ -498,7 +505,7 @@ public final class ShowEngine {
         case .drop:
             if c.sinceSection < 0.35 {        // the one moment the whole room goes full, in colour
                 let k = Float(c.sinceSection / 0.35)
-                let blast = lerp(c.acc, c.dom, k)
+                let blast = c.strobeAllowed ? lerp(c.acc, c.dom, k) : c.dom * (0.6 + 0.4 * k)   // calm profiles: no colour flash
                 return (blast, blast, blast)
             }
             let ph = phraseHit(c)

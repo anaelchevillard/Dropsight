@@ -5,5 +5,5 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - run: swift build
-      - run: swift test
+      - run: swift build -c release
+      - run: swift test -c release

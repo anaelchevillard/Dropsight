@@ -71,6 +71,44 @@ public struct Zone: Codable, Identifiable, Hashable {
     }
 }
 
+/// Strip editing on the zone list: several zones on one WLED DATA cable form a "chain".
+public extension Array where Element == Zone {
+    /// Zones sharing this zone's WLED, in data order.
+    func chain(of id: UUID) -> [Zone] {
+        guard let z = first(where: { $0.id == id }), z.kind == .wled, !z.host.isEmpty else { return filter { $0.id == id } }
+        return filter { $0.kind == .wled && $0.host == z.host }.sorted { $0.offset < $1.offset }
+    }
+
+    /// Replaces the chain of `id` by `strips`, laid out again, at the place of its first zone.
+    func replacingChain(of id: UUID, with strips: [Zone]) -> [Zone] {
+        let old = Set(chain(of: id).map(\.id))
+        let at = firstIndex { old.contains($0.id) } ?? count
+        var z = filter { !old.contains($0.id) }
+        z.insert(contentsOf: Zone.chain(strips), at: Swift.min(at, z.count))
+        return z
+    }
+
+    func settingStripCount(_ n: Int, of id: UUID) -> [Zone] {
+        let c = chain(of: id)
+        guard var first = c.first, n != c.count else { return self }
+        first.ledCount = c.reduce(0) { $0 + $1.ledCount }
+        return replacingChain(of: id, with: first.split(into: n))
+    }
+
+    /// Changes one strip's length; the next strip gives or takes the LEDs so the chain keeps its total.
+    func settingLEDs(_ n: Int, of id: UUID) -> [Zone] {
+        var c = chain(of: id)
+        guard let i = c.firstIndex(where: { $0.id == id }) else { return self }
+        let delta = n - c[i].ledCount
+        if i + 1 < c.count {
+            guard c[i + 1].ledCount - delta >= 1 else { return self }
+            c[i + 1].ledCount -= delta
+        }
+        c[i].ledCount = Swift.max(1, n)
+        return replacingChain(of: id, with: c)
+    }
+}
+
 public struct EngineSettings {
     public var brightness: Float = 0.8
     public var gamma: Float = 2.2

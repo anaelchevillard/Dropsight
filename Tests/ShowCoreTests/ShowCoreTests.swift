@@ -150,6 +150,15 @@ final class ShowCoreTests: XCTestCase {
         XCTAssertGreaterThan(k, 0.9, "sections seen: \(seen)")
         XCTAssertFalse(seen.contains(.verse) || seen.contains(.chorus), "\(seen)")
         XCTAssertEqual(firstTime(s) { $0.section == .drop } ?? 0, 54, accuracy: 1)
+        // Keeps climbing over the 30 s, and no drop countdown in its first half
+        var early: Float = -1, late: Float = -1, etaEarly = 0.0
+        _ = run(s) { st in
+            if early < 0, st.time >= 34 { early = st.buildup; etaEarly = st.dropETA }
+            if late < 0, st.time >= 52 { late = st.buildup }
+        }
+        XCTAssertLessThan(early, 0.85)
+        XCTAssertGreaterThanOrEqual(late, 0.85)
+        XCTAssertFalse(etaEarly.isFinite, "no countdown 20 s before the drop")
     }
 
     /// Long build with the kick going on and the bass filtered out, a riser and a snare roll on top.

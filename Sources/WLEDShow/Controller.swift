@@ -14,7 +14,7 @@ final class ShowController: ObservableObject {
     @Published var loading: Double?
 
     // Devices
-    @Published var zones: [Zone] = [] { didSet { saveZones(); apply() } }
+    @Published var zones: [Zone] = [] { didSet { layout = ShowEngine(zones: zones); saveZones(); apply() } }
     @Published var setups: [String: [Zone]] = [:] { didSet { save(setups, "setups") } }
     @Published var deviceStatus: [UUID: String] = [:]
     let discovery = WLEDDiscovery()
@@ -76,8 +76,8 @@ final class ShowController: ObservableObject {
     @Published var calibrating = false
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
 
-    /// Same zone layout as the engine, for previews and the 3D room (positions, ranges).
-    var layout: ShowEngine { ShowEngine(zones: zones) }
+    /// Same zone layout as the engine, for previews and the 3D room (positions, ranges). Rebuilt only when zones change.
+    private(set) var layout = ShowEngine(zones: [])
 
     private lazy var pipeline = ShowPipeline { [weak self] s in self?.receive(s) }
     private var midi: MIDIInput?
@@ -91,7 +91,12 @@ final class ShowController: ObservableObject {
         zones = load("zones") ?? []
         setups = load("setups") ?? [:]
         ccMap = load("ccMap") ?? [:]
-        midiMap = load("midiMap") ?? Dictionary(uniqueKeysWithValues: ShowAction.allCases.enumerated().map { (36 + $0.offset, $0.element) })
+        var map: [Int: ShowAction] = load("midiMap") ?? [:]
+        // Actions added in later versions get the first free pad from note 36
+        for a in ShowAction.allCases where !map.values.contains(a) {
+            if let n = (36...127).first(where: { map[$0] == nil }) { map[n] = a }
+        }
+        midiMap = map
         // Migrate the 1.0 single-WLED settings
         if zones.isEmpty, let host = UserDefaults.standard.string(forKey: "host"), !host.isEmpty {
             var z = Zone(); z.name = "WLED"; z.host = host
@@ -103,6 +108,7 @@ final class ShowController: ObservableObject {
         for host in Set(zones.filter { $0.kind == .wled && !$0.host.isEmpty }.map(\.host)) {
             if let id = zones.first(where: { $0.host == host })?.id, chain(of: id).count > 1 { replaceChain(of: id, with: chain(of: id)) }
         }
+        layout = ShowEngine(zones: zones)          // property observers don't run in init
         apply()
         setupControls()
         discovery.start()
@@ -264,39 +270,10 @@ final class ShowController: ObservableObject {
 
     // MARK: Strips (several zones on one WLED chain)
 
-    /// Zones sharing this zone's WLED, in data order.
-    func chain(of id: UUID) -> [Zone] {
-        guard let z = zones.first(where: { $0.id == id }), z.kind == .wled, !z.host.isEmpty else { return zones.filter { $0.id == id } }
-        return zones.filter { $0.kind == .wled && $0.host == z.host }.sorted { $0.offset < $1.offset }
-    }
-
-    private func replaceChain(of id: UUID, with strips: [Zone]) {
-        let old = Set(chain(of: id).map(\.id))
-        let at = zones.firstIndex { old.contains($0.id) } ?? zones.count
-        var z = zones.filter { !old.contains($0.id) }
-        z.insert(contentsOf: Zone.chain(strips), at: min(at, z.count))
-        zones = z
-    }
-
-    func setStripCount(_ n: Int, of id: UUID) {
-        let c = chain(of: id)
-        guard var first = c.first, n != c.count else { return }
-        first.ledCount = c.reduce(0) { $0 + $1.ledCount }
-        replaceChain(of: id, with: first.split(into: n))
-    }
-
-    /// Changes one strip's length; the next strip gives or takes the LEDs so the chain keeps its total.
-    func setLEDs(_ n: Int, of id: UUID) {
-        var c = chain(of: id)
-        guard let i = c.firstIndex(where: { $0.id == id }) else { return }
-        let delta = n - c[i].ledCount
-        if i + 1 < c.count {
-            guard c[i + 1].ledCount - delta >= 1 else { return }
-            c[i + 1].ledCount -= delta
-        }
-        c[i].ledCount = max(1, n)
-        replaceChain(of: id, with: c)
-    }
+    func chain(of id: UUID) -> [Zone] { zones.chain(of: id) }
+    func replaceChain(of id: UUID, with strips: [Zone]) { zones = zones.replacingChain(of: id, with: strips) }
+    func setStripCount(_ n: Int, of id: UUID) { zones = zones.settingStripCount(n, of: id) }
+    func setLEDs(_ n: Int, of id: UUID) { zones = zones.settingLEDs(n, of: id) }
 
     /// Lights the strip being set up in red on the real LEDs, the rest of its chain dim white.
     func identify(_ id: UUID?) {
@@ -468,6 +445,14 @@ final class ShowController: ObservableObject {
         case .intensity: Binding(get: { self.brightness }, set: { self.brightness = max(0.05, $0) })
         case .darkness: Binding(get: { self.darkness }, set: { self.darkness = $0 })
         case .strobe: Binding(get: { self.strobeAmount }, set: { self.strobeAmount = $0 })
+        }
+    }
+
+    /// The ambiance whose values are all in place (nil once a fader moved away from it).
+    var ambiance: Ambiance? {
+        Ambiance.allCases.first {
+            let v = $0.values
+            return abs(darkness - v.darkness) < 0.01 && profile == v.profile && abs(brightness - v.brightness) < 0.01 && abs(strobeAmount - v.strobe) < 0.01
         }
     }
 

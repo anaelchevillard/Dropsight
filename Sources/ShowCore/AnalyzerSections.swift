@@ -63,6 +63,9 @@ extension MusicAnalyzer {
         if state.section == .drop { lastDropEnd = state.time }
         // Tension (break + build) is counted as one span; a fake drop does not reset it
         if isTension(s), !isTension(state.section), state.section != .drop { tensionStart = state.beatCount }
+        if s == .buildup, state.section != .buildup {
+            buildH0 = mean(beatH.suffix(4)); buildS0 = mean(beatS.suffix(4)); buildTension = 0
+        }
         state.section = s
         state.sectionStart = state.time
         state.sectionStartBeat = state.beatCount
@@ -93,9 +96,12 @@ extension MusicAnalyzer {
         let s = state.section
         if s == .buildup {
             if shortE < refE * 0.12 { state.stop = true } else if shortE > refE * 0.3 { state.stop = false }
+            // Time alone takes a build to 0.7 in 4 bars; only growing tension (riser, roll) takes it to the top,
+            // so a 32-bar build keeps climbing instead of maxing out after 4 bars
             let since = Double(state.beatCount - state.sectionStartBeat)
-            state.buildup = Float(min(1, since / 16))
-            if since >= 4 {
+            state.buildup = max(0.7 * Float(min(1, since / 16)), buildTension)
+            // A countdown only when the build is near its peak: a long build crosses many 4-bar phrase ends
+            if since >= 4, state.buildup >= 0.85 {
                 let beatsF = Double(state.beatCount) + (t - state.beatTime) / state.period
                 let pos = (beatsF - phraseOffset).truncatingRemainder(dividingBy: 16)
                 state.dropETA = 16 - (pos < 0 ? pos + 16 : pos)
@@ -176,6 +182,9 @@ extension MusicAnalyzer {
         // A build-up lasts until the drop: it only ends when the groove is back without tension for 2 bars,
         // or when it fades out into a break
         if cur == .buildup {
+            let hGrow = buildH0 > 0 ? mean(beatH.suffix(4)) / buildH0 - 1 : 0
+            let sGrow = mean(beatS.suffix(4)) / max(buildS0, 0.5) - 1
+            buildTension = max(buildTension * 0.98, min(1, max(hGrow / 1.5, sGrow / 2)))   // never drops fast mid-build
             let calm = kd8 >= 0.75 && bassRatio >= 0.85 && !tensionUp && !riser && !roll
             buildCalm = calm ? buildCalm + 1 : 0
             let faded = kd8 < 0.6 && !tensionUp && !riser && !roll && !densityRoll && eSlope < -0.03
@@ -188,14 +197,11 @@ extension MusicAnalyzer {
         if noKick {                                                          // no kick: break or build
             // Slopes only count once the window is free of kicks: the kick stopping itself brightens the sound
             let clean = kd8 == 0
-            let stillBuilding = cur == .buildup && since < 32 && eSlope > -0.03
-            cand = (clean && (riser || rising)) || roll || densityRoll || stillBuilding ? .buildup : .breakdown
+            cand = (clean && (riser || rising)) || roll || densityRoll ? .buildup : .breakdown
         } else if kd4 >= 0.75, kd8 >= 0.75, refBMain > 0, mean(beatB.suffix(4)) / refBMain < 0.55, riser || roll {
             cand = .buildup                                                  // kick roll with the bass filtered out (a whole bar)
         } else if kd8 >= 0.75, hUp, riser || roll || snUp {
             cand = .buildup                                                  // build over a steady kick: riser + roll on top
-        } else if cur == .buildup, since < 32, bassRatio < 0.7, eSlope > -0.03 {
-            cand = .buildup
         } else if recent > refE * 1.05 || (recent > refE * 0.85 && repeatsChorus()) {
             cand = .chorus
         } else {

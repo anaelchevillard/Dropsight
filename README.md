@@ -44,6 +44,7 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
   - les couleurs s'inversent au drop.
 - **Plafond comme un écran** : avec des bandes parallèles, l'app dessine sur tout le plafond (barre qui balaie, bande par bande, vagues diagonales, onde depuis le centre, faisceau qui tourne).
 - 2 à 4 scènes par section, dans un ordre propre à chaque morceau ; une phrase sur 4 des longues sections est une **respiration en couleur unie**.
+- **Sécurité photosensible** : 3 flashs/s au plus (WCAG 2.3.1, ITU-R BT.1702) dans tous les profils sauf « Festival » (6/s, avec avertissement) ; pas de flash rouge saturé en profils Doux et Sécurité.
 - **Confort des yeux** : pas de flash à chaque temps, des lumières qui montent et descendent en douceur ; le vrai strobe blanc est réservé à la fin des montées et aux premiers temps du drop (fader Strobe, coupé en profils Doux / Sécurité photosensible).
 - Palettes variées sur tout le cercle des couleurs ; deux morceaux de suite n'ont jamais la même couleur principale ; le rouge est gardé pour les drops intenses.
 - Tempo : impulsion locale prédominante (PLP) pour garder la phase sans kick ; dans un mix à deux tempos, le nouveau doit dominer 4 mesures avant d'être adopté.

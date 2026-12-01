@@ -114,7 +114,9 @@ public final class MusicAnalyzer {
     var refBMain: Float = 0
     var refHMain: Float = 0            // high-band share of the full groove (a riser lifts it)
     var refSMain: Float = 0            // snare onsets per beat in the full groove (a roll multiplies it)
-    var buildCalm = 0                  // beats in a row where a build-up shows no tension any more
+    var buildCalm = 0
+    var buildH0: Float = 0, buildS0: Float = 0   // brightness and snare density when the build started
+    var buildTension: Float = 0                  // 0...1, how far the build has grown from its start                  // beats in a row where a build-up shows no tension any more
     var tensionStart = 0
     var tensionDensity: Float = 0      // snare onsets per beat over the first 2 bars of the tension span
     var plp: [Float] = []              // predominant local pulse, frames f-1 ... f+plpAhead

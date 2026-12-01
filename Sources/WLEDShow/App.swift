@@ -64,12 +64,16 @@ struct ShowTab: View {
                     }
                 }
                 SwiftUI.Section("Rendu") {
-                    Picker("Ambiance", selection: Binding(get: { Ambiance?.none }, set: { if let a = $0 { c.setAmbiance(a) } })) {
+                    Picker("Ambiance", selection: Binding(get: { c.ambiance }, set: { if let a = $0 { c.setAmbiance(a) } })) {
                         Text("—").tag(Ambiance?.none)
                         ForEach(Ambiance.allCases) { Text($0.rawValue).tag(Ambiance?.some($0)) }
                     }
                     .pickerStyle(.segmented)
                     Picker("Intensité", selection: $c.profile) { ForEach(Profile.allCases) { Text($0.rawValue).tag($0) } }
+                    if c.profile == .festival {
+                        Label("Festival : strobe jusqu'à 6 flashs/s, au-delà du seuil conseillé de 3/s pour les personnes photosensibles. Préviens tes invités.", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
                     Slider(value: $c.brightness, in: 0.05...1) { Text("Luminosité") }
                     Slider(value: $c.gamma, in: 1...3, step: 0.1) { Text("Gamma \(c.gamma, specifier: "%.1f")") }
                     Slider(value: $c.darkness, in: 0...1) { Text("Obscurité") } minimumValueLabel: { Text("Pièce éclairée") } maximumValueLabel: { Text("Club dans le noir") }
@@ -329,6 +333,10 @@ struct OnboardingView: View {
                  "Privacy_AudioCapture")
             step("network", "Réseau local", "Nécessaire pour trouver et piloter tes WLED. Accepte la demande quand elle apparaît.", "Privacy_LocalNetwork")
             step("mic", "Micro (optionnel)", "Uniquement pour la calibration automatique de la latence.", "Privacy_Microphone")
+            tip("lightbulb", "Tes bandes LED",
+                "Appareils › ta zone WLED › « Bandes sur ce câble DATA » : choisis le nombre de bandes, celle que tu règles s'allume en rouge au plafond.")
+            tip("cloud.fog", "LEDs derrière un voile ?", "Active « LEDs derrière un voile / diffuseur » dans Show › Rendu : formes larges et traînées douces.")
+            tip("play.circle", "Essayer sans musique", "Show › « Set de démo » : 2 min de set DJ (montée, faux drop, drop, transition) pour voir les effets.")
             HStack {
                 Spacer()
                 Button("C'est parti") { c.onboarded = true; dismiss() }.buttonStyle(.borderedProminent)
@@ -336,6 +344,16 @@ struct OnboardingView: View {
         }
         .padding(28)
         .frame(width: 520)
+    }
+
+    private func tip(_ icon: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon).font(.title2).frame(width: 30)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).bold()
+                Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private func step(_ icon: String, _ title: String, _ text: String, _ pane: String) -> some View {

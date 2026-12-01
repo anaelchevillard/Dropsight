@@ -24,6 +24,20 @@ final class EngineTests: XCTestCase {
         }
     }
 
+    func testStripEditing() {
+        var dmx = Zone(); dmx.kind = .artnet
+        var w = Zone(); w.host = "10.0.0.2"; w.ledCount = 300
+        var zones = [dmx, w].settingStripCount(3, of: w.id)
+        XCTAssertEqual(zones.count, 4)
+        XCTAssertEqual(zones[0].id, dmx.id, "other zones keep their place")
+        let mid = zones.chain(of: w.id)[1].id
+        zones = zones.settingLEDs(90, of: mid)
+        XCTAssertEqual(zones.chain(of: w.id).map(\.ledCount), [100, 90, 110])
+        XCTAssertEqual(zones.chain(of: w.id).map(\.offset), [0, 100, 190])
+        XCTAssertEqual(zones.settingLEDs(300, of: mid).chain(of: w.id).map(\.ledCount), [100, 90, 110], "next strip can't go below 1")
+        XCTAssertEqual(zones.settingStripCount(1, of: mid).chain(of: w.id).map(\.ledCount), [300])
+    }
+
     func testDemoSetLength() {
         XCTAssertEqual(Double(DemoSet.render(sampleRate: 8000).count) / 8000, 122.48, accuracy: 0.5)
     }
