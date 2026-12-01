@@ -26,7 +26,6 @@ final class ShowController: ObservableObject {
     @AppStorage("latencyMs") var latencyMs = 40.0 { didSet { apply() } }
     @AppStorage("blackoutBeforeDrop") var blackoutBeforeDrop = true { didSet { apply() } }
     @AppStorage("darkness") var darkness = 0.7 { didSet { apply() } }
-    @AppStorage("diffuser") var diffuser = false { didSet { apply() } }
     @AppStorage("turnOffOnStop") var turnOffOnStop = false
     @AppStorage("strobeAmount") var strobeAmount = 0.5 { didSet { apply() } }
     @AppStorage("audioSync") var audioSync = false { didSet { apply() } }
@@ -130,7 +129,6 @@ final class ShowController: ObservableObject {
         s.blackoutBeforeDrop = blackoutBeforeDrop
         s.darkness = Float(darkness)
         s.dislikedLooks = dislikedLooks
-        s.diffuser = diffuser
         s.strobe = Float(strobeAmount)
         s.customPalette = useCustomPalette ? customPalette : nil
         s.artworkPalette = useArtwork && source == "file" ? track?.palette : nil

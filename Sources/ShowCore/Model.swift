@@ -116,8 +116,6 @@ public struct EngineSettings {
     public var blackoutBeforeDrop = true
     /// 0 = lit room, 1 = club in the dark: share of LEDs lit and the room light budget.
     public var darkness: Float = 0.7
-    /// LEDs behind a fabric / diffuser: wide shapes, long trails, no single-pixel sparkles.
-    public var diffuser = false
     /// Desk strobe fader: 0 = never strobe, 0.5 = normal, 1 = twice as fast.
     public var strobe: Float = 0.5
     /// Looks the user skipped ("mood#index"): never picked again.

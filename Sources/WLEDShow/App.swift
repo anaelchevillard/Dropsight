@@ -77,7 +77,6 @@ struct ShowTab: View {
                     Slider(value: $c.brightness, in: 0.05...1) { Text("Luminosité") }
                     Slider(value: $c.gamma, in: 1...3, step: 0.1) { Text("Gamma \(c.gamma, specifier: "%.1f")") }
                     Slider(value: $c.darkness, in: 0...1) { Text("Obscurité") } minimumValueLabel: { Text("Pièce éclairée") } maximumValueLabel: { Text("Club dans le noir") }
-                    Toggle("LEDs derrière un voile / diffuseur (formes larges, traînées longues)", isOn: $c.diffuser)
                     Toggle("Blackout juste avant le drop", isOn: $c.blackoutBeforeDrop)
                     Toggle("Éteindre les LEDs à l'arrêt (sinon WLED reprend son effet)", isOn: $c.turnOffOnStop)
                 }
@@ -173,7 +172,7 @@ struct ZonePreviews: View {
         let layout = c.layout
         VStack(alignment: .leading, spacing: 4) {
             Text("Vue du plafond").font(.caption2).foregroundStyle(.secondary)
-            CeilingPreview(positions: layout.positions, colors: c.colors, diffuser: c.diffuser).frame(height: 150)
+            CeilingPreview(positions: layout.positions, colors: c.colors).frame(height: 150)
             ForEach(Array(layout.zones.enumerated()), id: \.element.id) { i, z in
                 Text(z.name).font(.caption2).foregroundStyle(.secondary)
                 LEDStrip(colors: i < layout.ranges.count && c.colors.count == layout.positions.count ? Array(c.colors[layout.ranges[i]]) : [])
@@ -183,16 +182,14 @@ struct ZonePreviews: View {
     }
 }
 
-/// Top view of every LED at its place in the room; blurred like the real thing when behind a diffuser.
+/// Top view of every LED at its place in the room.
 struct CeilingPreview: View {
     let positions: [SIMD3<Float>]
     let colors: [RGB]
-    let diffuser: Bool
     var body: some View {
         Canvas { ctx, size in
             guard colors.count == positions.count else { return }
-            let r: CGFloat = diffuser ? 9 : 2.5
-            if diffuser { ctx.addFilter(.blur(radius: 7)) }
+            let r: CGFloat = 2.5
             for (p, col) in zip(positions, colors) where max(col.x, col.y, col.z) > 0.02 {
                 let x = CGFloat(p.x) * size.width, y = CGFloat(p.y) * size.height
                 ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(col.color))
@@ -335,7 +332,6 @@ struct OnboardingView: View {
             step("mic", "Micro (optionnel)", "Uniquement pour la calibration automatique de la latence.", "Privacy_Microphone")
             tip("lightbulb", "Tes bandes LED",
                 "Appareils › ta zone WLED › « Bandes sur ce câble DATA » : choisis le nombre de bandes, celle que tu règles s'allume en rouge au plafond.")
-            tip("cloud.fog", "LEDs derrière un voile ?", "Active « LEDs derrière un voile / diffuseur » dans Show › Rendu : formes larges et traînées douces.")
             tip("play.circle", "Essayer sans musique", "Show › « Set de démo » : 2 min de set DJ (montée, faux drop, drop, transition) pour voir les effets.")
             HStack {
                 Spacer()

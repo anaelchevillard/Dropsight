@@ -2,15 +2,14 @@ import ShowCore
 import XCTest
 
 final class EngineTests: XCTestCase {
-    /// Every scene variant (incl. ceiling-grid ones and solid breathers), with and without diffuser, stays dark and valid.
+    /// Every scene variant (incl. ceiling-grid ones and solid breathers), stays dark and valid.
     func testAllVariantsKeepTheRoomDark() {
         var z = Zone(); z.ledCount = 300; z.host = "x"
-        for diffuser in [false, true] {
+        do {
             let e = ShowEngine(zones: z.split(into: 3))
-            e.settings.diffuser = diffuser
             var s = MusicState(); s.bpm = 128; s.period = 60 / 128; s.level = 0.8
             for sec in Section.allCases {
-                for seed in 0..<12 {
+                for seed in 0..<30 {   // ~30 phrases: every scene of every section comes up
                     s.section = sec; s.sectionStart = -60; s.sectionStartBeat = -128; s.trackSeed = seed
                     var lit: Float = 0
                     for f in 0..<60 {
@@ -18,10 +17,26 @@ final class EngineTests: XCTestCase {
                         XCTAssertTrue(c.allSatisfy { $0.x.isFinite && $0.x >= 0 && $0.x <= 1 }, "\(sec) \(seed)")
                         lit += c.reduce(0) { $0 + max($1.x, $1.y, $1.z) } / Float(c.count)
                     }
-                    XCTAssertLessThan(lit / 60, 0.45, "\(sec) seed \(seed) diffuser \(diffuser)")
+                    XCTAssertLessThan(lit / 60, 0.45, "\(sec) seed \(seed)")
                 }
             }
         }
+    }
+
+    /// The three strips don't always play the same thing in the same direction.
+    func testStripsDesync() {
+        var z = Zone(); z.ledCount = 105; z.host = "x"
+        let e = ShowEngine(zones: z.split(into: 3))
+        var s = MusicState(); s.bpm = 128; s.period = 60 / 128; s.level = 0.8; s.section = .chorus
+        s.sectionStart = -600; s.sectionStartBeat = -1280
+        var differ = 0, frames = 0
+        for f in stride(from: 0, to: 120 * 60, by: 7) {      // 2 minutes
+            let c = e.render(s, at: Double(f) / 60)
+            let a = c[0..<35].map(\.x), b = c[70..<105].map(\.x)
+            if zip(a, b).contains(where: { abs($0 - $1) > 0.1 }) { differ += 1 }
+            frames += 1
+        }
+        XCTAssertGreaterThan(Float(differ) / Float(frames), 0.3)
     }
 
     func testStripEditing() {
