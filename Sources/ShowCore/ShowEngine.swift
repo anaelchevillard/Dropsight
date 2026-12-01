@@ -184,7 +184,8 @@ public final class ShowEngine {
         // the end of the build and the first beats of the drop. Rare = it hits, and the eyes rest the rest of the time.
         let accel: Double = s.section == .buildup ? (progress < 0.5 ? 1 : progress < 0.8 ? 2 : 4) : 1
         let sub = Float((beats * accel).truncatingRemainder(dividingBy: 1))
-        let buildEnd = s.section == .buildup && progress >= 0.85 && !s.stop && !(settings.blackoutBeforeDrop && s.dropETA <= 1)
+        // last bar before a phrase ends: in a long build, a short burst every 4 bars instead of a minute of strobe
+        let buildEnd = s.section == .buildup && progress >= 0.85 && s.dropETA <= 4 && !s.stop && !(settings.blackoutBeforeDrop && s.dropETA <= 1)
         let dropStart = s.section == .drop && t - s.sectionStart > 0.35 && t - s.sectionStart < 0.35 + 4 * period
         let fader = settings.strobe < 0.05 ? 0 : settings.strobe < 0.35 ? 0.5 : settings.strobe > 0.75 ? 2 : 1
         let rate = (buildEnd || dropStart) && director.strobeAllowed ? director.rate(period: period, wanted: 4 * fader) : 0

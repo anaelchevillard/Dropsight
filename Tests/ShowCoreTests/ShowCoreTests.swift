@@ -8,6 +8,7 @@ struct Part {
     var bass: Float = 0.3
     var hats: Float = 0.1
     var roll = false            // accelerating snare roll (build-up)
+    var riser: Float = 0        // white-noise riser growing over the part
     var chord: [Double] = [261.6, 329.6, 392.0]
     var kickHz = 55.0
     var bassHz = 50.0
@@ -51,6 +52,7 @@ final class ShowCoreTests: XCTestCase {
                     let ts = ((beat * div) - floor(beat * div)) * 60 / bpm / div
                     x += Float.random(in: -1...1, using: &rng) * Float(exp(-ts / 0.03)) * Float(0.1 + 0.4 * prog)
                 }
+                if p.riser > 0 { x += Float.random(in: -1...1, using: &rng) * p.riser * Float(Double(i) / Double(n)) }
                 out.append(x)
             }
             t0 += p.seconds
@@ -125,6 +127,37 @@ final class ShowCoreTests: XCTestCase {
         let start = an.state.trackID - (an.state.trackID - idAt50)
         XCTAssertEqual(idAt50, start)
         XCTAssertEqual(an.state.trackID - idAt50, 1, "one change after the blend")
+    }
+
+    /// Share of the time between `from` and `to` spent in `section`, and the sections seen there.
+    func share(_ s: [Float], _ section: Section, from: Double, to: Double) -> (Float, Set<Section>) {
+        var n = 0, hit = 0
+        var seen = Set<Section>()
+        _ = run(s) { st in
+            guard st.time >= from, st.time < to else { return }
+            n += 1; seen.insert(st.section)
+            if st.section == section { hit += 1 }
+        }
+        return (Float(hit) / Float(max(1, n)), seen)
+    }
+
+    /// Festival-style long build (≈ 30 s, 16 bars) without kick: stays a build-up until the drop, never a verse.
+    func testLongBuildWithoutKick() {
+        let s = render([Part(seconds: 16), Part(seconds: 8, kick: 0, bass: 0),
+                        Part(seconds: 30, kick: 0, bass: 0, hats: 0.15, roll: true, riser: 0.25),
+                        Part(seconds: 10, kick: 0.9, bass: 0.4)])
+        let (k, seen) = share(s, .buildup, from: 30, to: 54)
+        XCTAssertGreaterThan(k, 0.9, "sections seen: \(seen)")
+        XCTAssertFalse(seen.contains(.verse) || seen.contains(.chorus), "\(seen)")
+        XCTAssertEqual(firstTime(s) { $0.section == .drop } ?? 0, 54, accuracy: 1)
+    }
+
+    /// Long build with the kick going on and the bass filtered out, a riser and a snare roll on top.
+    func testLongBuildWithKick() {
+        let s = render([Part(seconds: 20), Part(seconds: 30, kick: 0.8, bass: 0.08, hats: 0.15, roll: true, riser: 0.25),
+                        Part(seconds: 10, kick: 0.9, bass: 0.4)])
+        let (k, seen) = share(s, .buildup, from: 30, to: 50)
+        XCTAssertGreaterThan(k, 0.8, "sections seen: \(seen)")
     }
 
     func testTimelineAnticipatesDrop() {

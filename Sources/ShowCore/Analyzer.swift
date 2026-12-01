@@ -112,6 +112,9 @@ public final class MusicAnalyzer {
     var phraseOffset = 0.0
     var chorusPrints: [[Float]] = []
     var refBMain: Float = 0
+    var refHMain: Float = 0            // high-band share of the full groove (a riser lifts it)
+    var refSMain: Float = 0            // snare onsets per beat in the full groove (a roll multiplies it)
+    var buildCalm = 0                  // beats in a row where a build-up shows no tension any more
     var tensionStart = 0
     var tensionDensity: Float = 0      // snare onsets per beat over the first 2 bars of the tension span
     var plp: [Float] = []              // predominant local pulse, frames f-1 ... f+plpAhead

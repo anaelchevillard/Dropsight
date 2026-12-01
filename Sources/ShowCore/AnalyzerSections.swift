@@ -42,7 +42,7 @@ extension MusicAnalyzer {
         slots[slot] += chordChange * 1.5 + (state.time - state.lastCrash < state.period ? 1 : 0) - (snareHit ? 0.3 : 0)
         if let m = slots.indices.max(by: { slots[$0] < slots[$1] }), slots[m] > 0 { state.downbeat = m }
 
-        if !silent, state.section != .drop {
+        if !silent, state.section != .drop, state.section != .buildup {   // a build's rising energy is not the new normal
             refE = refE == 0 ? e : refE + (e - refE) / 64
             refB = refB == 0 ? b : refB + (b - refB) / 64
         }
@@ -133,8 +133,11 @@ extension MusicAnalyzer {
         let snRecent = beatS.suffix(4).reduce(0, +), snPrev = beatS[(c - 8)..<(c - 4)].reduce(0, +)
         let kd2 = kickDensity(2), kd4 = kickDensity(4), kd8 = kickDensity(8)
         state.kickDensity = kd8
-        if kd8 >= 0.75 {   // reference bass of the "full" groove of this track
+        if kd8 >= 0.75, !isTension(state.section) {   // reference of the "full" groove of this track
             refBMain = refBMain == 0 ? bRecent : refBMain + (bRecent - refBMain) / 32
+            let h = mean(beatH.suffix(2)), sn = mean(beatS.suffix(2))
+            refHMain = refHMain == 0 ? h : refHMain + (h - refHMain) / 32
+            refSMain += (sn - refSMain) / 32
         }
         let bassRatio = refBMain > 0 ? bRecent / refBMain : 1
         let cur = state.section
@@ -147,7 +150,13 @@ extension MusicAnalyzer {
             setSection(.buildup)
             return
         }
-        if isTension(cur), tensionBeats >= 8, kd2 >= 0.5, bassRatio > 0.7 * dropBias, recent > prev * 1.15 * dropBias {
+        // In a build over a steady kick, louder is just the build growing: the drop is when the riser is cut
+        // (the sound gets darker at once) and the bass comes back
+        let kickedBuild = kickDensity(16) >= 0.6
+        let riserCut = mean(beatH.suffix(2)) < mean(beatH[(c - 10)..<(c - 2)]) * 0.7
+        let bassJump = bRecent > mean(beatB[(c - 10)..<(c - 2)]) * 1.15
+        if isTension(cur), tensionBeats >= 8, kd2 >= 0.5, bassRatio > 0.7 * dropBias, recent > prev * 1.15 * dropBias,
+           !kickedBuild || (riserCut && bassJump) {
             return startDrop(at: state.beatTime - state.period)
         }
         if cur == .drop, since < 64, kd8 >= 0.5 { return }
@@ -159,6 +168,21 @@ extension MusicAnalyzer {
         let tb = tensionBeats
         if (1...8).contains(tb) { tensionDensity = mean(beatS.suffix(tb)) }
         let densityRoll = tb > 8 && mean(beatS.suffix(2)) >= 1.8 * max(tensionDensity, 0.5)
+        // Tension against the track's own groove: brighter (riser / white noise) or a snare roll far denser than usual.
+        // Measured against the groove, not the last few beats, so a 16-32 bar build that grows slowly still counts.
+        let hUp = refHMain > 0 && mean(beatH.suffix(4)) > refHMain * 1.4
+        let snUp = mean(beatS.suffix(4)) >= max(refSMain * 2, 1.5)
+        let tensionUp = hUp || snUp
+        // A build-up lasts until the drop: it only ends when the groove is back without tension for 2 bars,
+        // or when it fades out into a break
+        if cur == .buildup {
+            let calm = kd8 >= 0.75 && bassRatio >= 0.85 && !tensionUp && !riser && !roll
+            buildCalm = calm ? buildCalm + 1 : 0
+            let faded = kd8 < 0.6 && !tensionUp && !riser && !roll && !densityRoll && eSlope < -0.03
+            if buildCalm < 8, !faded { pending2 = nil; return }
+        } else {
+            buildCalm = 0
+        }
         let cand: Section
         let noKick = isTension(cur) ? kd8 < 0.6 : kd8 < 0.3                  // hysteresis: stray onsets don't end a break
         if noKick {                                                          // no kick: break or build
@@ -168,6 +192,8 @@ extension MusicAnalyzer {
             cand = (clean && (riser || rising)) || roll || densityRoll || stillBuilding ? .buildup : .breakdown
         } else if kd4 >= 0.75, kd8 >= 0.75, refBMain > 0, mean(beatB.suffix(4)) / refBMain < 0.55, riser || roll {
             cand = .buildup                                                  // kick roll with the bass filtered out (a whole bar)
+        } else if kd8 >= 0.75, hUp, riser || roll || snUp {
+            cand = .buildup                                                  // build over a steady kick: riser + roll on top
         } else if cur == .buildup, since < 32, bassRatio < 0.7, eSlope > -0.03 {
             cand = .buildup
         } else if recent > refE * 1.05 || (recent > refE * 0.85 && repeatsChorus()) {
