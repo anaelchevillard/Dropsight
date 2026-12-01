@@ -42,6 +42,7 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
   - 2 couleurs (dominante + accent) choisies selon l'ambiance, ou prises de la pochette ;
   - fondu de 6 s au changement de morceau ;
   - les couleurs s'inversent au drop.
+- **Découper une bande en plusieurs** (Appareils › zone › « Découper en bandes ») : plusieurs bandes sur le même câble DATA, câblées en S ou non. Chaque bande devient une zone verticale ; montées, comètes et halos suivent la hauteur réelle, quel que soit le sens des données.
 - Zones placées dans la pièce : les ondes de choc partent du centre de la salle.
 - Rôles par zone : Tout, Ambiance, Accents, Strobe/FX, Spectre (y compris matrices 2D).
 - Deux variantes par section qui alternent à chaque phrase, et fondus entre scènes (coupure franche au drop).

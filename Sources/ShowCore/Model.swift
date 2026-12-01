@@ -38,6 +38,26 @@ public struct Zone: Codable, Identifiable, Hashable {
     /// DMX channels per fixture: R G B W, D dimmer, S strobe, P pan, T tilt, F fog, - unused.
     public var layout = "RGB"
     public init() {}
+
+    /// Cuts one LED chain into `count` vertical strips side by side, data flowing from the first LED.
+    /// `serpentine`: strips alternate up/down (wired in S). Leftover LEDs go to the last strip.
+    public func split(into count: Int, firstUp: Bool = true, serpentine: Bool = true) -> [Zone] {
+        let n = max(1, min(count, ledCount))
+        let per = ledCount / n
+        return (0..<n).map { i in
+            var z = self
+            z.id = UUID()
+            z.name = "\(name) · bande \(i + 1)"
+            z.offset = offset + i * per
+            z.ledCount = i == n - 1 ? ledCount - per * (n - 1) : per
+            z.matrixWidth = 0
+            let x = start.x + (end.x - start.x) * (Float(i) + 0.5) / Float(n)
+            let up = serpentine && i % 2 == 1 ? !firstUp : firstUp
+            let bottom = SIMD3<Float>(x, start.y, 0.05), top = SIMD3<Float>(x, start.y, 0.95)
+            (z.start, z.end) = up ? (bottom, top) : (top, bottom)
+            return z
+        }
+    }
 }
 
 public struct EngineSettings {

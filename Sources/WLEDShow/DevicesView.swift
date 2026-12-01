@@ -71,7 +71,12 @@ struct DevicesView: View {
             }
 
             if let i = c.zones.firstIndex(where: { $0.id == selection }) {
-                ZoneEditor(zone: $c.zones[i]) { c.zones.remove(at: i); selection = nil }
+                ZoneEditor(zone: $c.zones[i], onDelete: { c.zones.remove(at: i); selection = nil },
+                           onSplit: { n, up, serp in
+                               let parts = c.zones[i].split(into: n, firstUp: up, serpentine: serp)
+                               c.zones.replaceSubrange(i...i, with: parts)
+                               selection = parts.first?.id
+                           })
                     .frame(minWidth: 380)
             } else {
                 Text("Sélectionne une zone pour la régler.\nPlace chaque bande dans la pièce : les ondes de choc et balayages traversent alors la salle.")
@@ -85,6 +90,10 @@ struct DevicesView: View {
 struct ZoneEditor: View {
     @Binding var zone: Zone
     let onDelete: () -> Void
+    let onSplit: (Int, Bool, Bool) -> Void
+    @State private var strips = 3
+    @State private var firstUp = true
+    @State private var serpentine = true
 
     var body: some View {
         Form {
@@ -102,6 +111,16 @@ struct ZoneEditor: View {
                         .help("Pour découper un même WLED en plusieurs zones")
                     Toggle("RGBW (LED blanche dédiée)", isOn: $zone.rgbw)
                     Stepper("Matrice 2D, largeur : \(zone.matrixWidth == 0 ? "non" : "\(zone.matrixWidth)")", value: $zone.matrixWidth, in: 0...256)
+                }
+                SwiftUI.Section("Découper en bandes (plusieurs bandes sur un même câble DATA)") {
+                    Stepper("Bandes : \(strips) (\(zone.ledCount / max(1, strips)) LEDs chacune)", value: $strips, in: 2...12)
+                    Picker("Première bande (côté alimentation)", selection: $firstUp) {
+                        Text("Monte").tag(true); Text("Descend").tag(false)
+                    }.pickerStyle(.segmented)
+                    Toggle("Câblées en S (le sens alterne d'une bande à l'autre)", isOn: $serpentine)
+                    Text("Chaque bande devient une zone, placée verticalement côte à côte. Règle ensuite le rôle et la position de chacune ; si une bande a un nombre de LEDs différent, corrige « LEDs » et « Première LED ».")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Découper en \(strips) bandes") { onSplit(strips, firstUp, serpentine) }
                 }
             } else {
                 SwiftUI.Section("DMX") {

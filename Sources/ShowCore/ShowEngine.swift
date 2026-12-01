@@ -34,6 +34,7 @@ struct Director {
 private struct Pixel {
     let zone: Int
     let u: Float          // position along the zone 0...1
+    let h: Float          // height 0 = floor ... 1 = top for vertical strips, else = u
     let v: Float          // row in a matrix 0...1 (0 = top)
     let pos: SIMD3<Float> // room position
     let d: Float          // distance to the room center 0...1
@@ -114,6 +115,8 @@ public final class ShowEngine {
             let w = zone.matrixWidth > 0 ? zone.matrixWidth : n
             let h = max(1, n / w)
             let segs = max(3, min(24, w / 8))
+            let vertical = zone.matrixWidth == 0 && abs(zone.end.z - zone.start.z) > 0.3
+            let zLo = min(zone.start.z, zone.end.z), zSpan = max(0.01, abs(zone.end.z - zone.start.z))
             for i in 0..<n {
                 let col = i % w, row = i / w
                 let u = w > 1 ? Float(col) / Float(w - 1) : 0.5
@@ -121,7 +124,7 @@ public final class ShowEngine {
                 var p = zone.start + (zone.end - zone.start) * u
                 if zone.matrixWidth > 0 { p.z = min(1, p.z + 0.25 * (1 - v)) }
                 let d = min(1, simd_distance(p, center) / 0.866)
-                pixels.append(Pixel(zone: zi, u: u, v: v, pos: p, d: d, role: zone.role,
+                pixels.append(Pixel(zone: zi, u: u, h: vertical ? (p.z - zLo) / zSpan : u, v: v, pos: p, d: d, role: zone.role,
                                     index: pixels.count, isMatrix: zone.matrixWidth > 0, segs: segs))
             }
             ranges.append(startIdx..<pixels.count)
@@ -358,7 +361,7 @@ public final class ShowEngine {
             // One soft pool of light drifting slowly; the rest of the room stays dark
             let center = 0.5 + 0.35 * sin(t * 0.12 + Float(p.zone) * 1.7 + Float(key.variant) * 2)
             let width = 0.1 + 0.12 * s.mid
-            let pool = pow(max(0, 1 - abs(u - center) / width), 2)
+            let pool = pow(max(0, 1 - abs(p.h - center) / width), 2)
             let breath = 0.6 + 0.4 * (0.5 - 0.5 * cos(2 * .pi * c.barPhase))
             let tint = lerp(c.dom, c.acc, s.vocals * 0.5)
             let base = tint * pool * (0.15 + 0.35 * s.level) * breath * focus(c, p, others: 0.35)
@@ -368,8 +371,8 @@ public final class ShowEngine {
             let pump = 1 - 0.6 * c.kickDip
             if key.variant == 1 {   // comets in the dark, one per beat
                 let head = c.beatIdx % 2 == 0 ? c.phase : 1 - c.phase
-                let tail = c.beatIdx % 2 == 0 ? max(0, head - u) : max(0, u - head)
-                let comet: Float = (u - head) * (c.beatIdx % 2 == 0 ? 1 : -1) <= 0.01 ? exp(-tail * 12) : 0
+                let tail = c.beatIdx % 2 == 0 ? max(0, head - p.h) : max(0, p.h - head)
+                let comet: Float = (p.h - head) * (c.beatIdx % 2 == 0 ? 1 : -1) <= 0.01 ? exp(-tail * 12) : 0
                 return (c.dom * comet * 0.7 * focus(c, p, others: 0.3), c.acc * shockRing * 0.5, white * sparkle * comet * 0.4)
             }
             let m = mask(c, p, step: c.beatIdx, coverage: c.coverage)
@@ -394,8 +397,9 @@ public final class ShowEngine {
             let m = mask(c, p, step: step, coverage: c.coverage)
             let tint = lerp(c.dom, white, pr * 0.8)
             let flash: Float = c.strobeRate > 0 ? (c.strobeOn ? 1 : 0.05) : exp(-c.subPhase * 5)
-            let base = tint * m * (0.08 + 0.3 * pr) * calm
-            let fx = tint * flash * m * (0.2 + 0.8 * pr) * calm
+            let rise: Float = p.h <= 0.15 + 0.85 * pr ? 1 : 0.15        // light climbs from the floor as the build grows
+            let base = tint * m * (0.08 + 0.3 * pr) * calm * rise
+            let fx = tint * flash * m * (0.2 + 0.8 * pr) * calm * rise
             return (base, c.acc * snareEdge * (0.3 + 0.7 * pr), fx)
 
         case .drop:
