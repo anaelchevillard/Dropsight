@@ -66,6 +66,29 @@ final class EngineTests: XCTestCase {
         XCTAssertLessThan(second, first / 4, "not twice on the same track")
     }
 
+    /// With music on, the ceiling is never lit evenly for long (eyes used to the dark see the whole room)
+    /// and never goes dead.
+    func testNoLongWashAndNeverDead() {
+        var z = Zone(); z.ledCount = 106; z.host = "x"
+        for sec in Section.allCases where sec != .silence {
+            for seed in 0..<30 {
+                let e = ShowEngine(zones: z.split(into: 3))
+                var s = MusicState(); s.bpm = 124; s.period = 60 / 124; s.level = 0.8; s.mid = 0.5; s.bass = 0.6; s.high = 0.4
+                s.section = sec; s.sectionStart = -600; s.sectionStartBeat = -1240; s.trackSeed = seed; s.buildup = 0.5
+                var washRun = 0, deadRun = 0, maxWash = 0, maxDead = 0
+                for f in 0..<(8 * 30) {     // 8 s at 30 fps, inside one phrase per seed
+                    let c = e.render(s, at: Double(seed) * 16 + Double(f) / 30)
+                    let lit = c.filter { max($0.x, $0.y, $0.z) > 0.04 }.count
+                    washRun = Float(lit) / Float(c.count) > 0.6 ? washRun + 1 : 0
+                    deadRun = (c.map { max($0.x, $0.y, $0.z) }.max() ?? 0) < 0.03 ? deadRun + 1 : 0
+                    maxWash = max(maxWash, washRun); maxDead = max(maxDead, deadRun)
+                }
+                XCTAssertLessThan(maxWash, 75, "\(sec) seed \(seed): whole ceiling lit for \(maxWash / 30) s")
+                XCTAssertLessThan(maxDead, 45, "\(sec) seed \(seed): dark for \(maxDead / 30) s")
+            }
+        }
+    }
+
     func testStripEditing() {
         var dmx = Zone(); dmx.kind = .artnet
         var w = Zone(); w.host = "10.0.0.2"; w.ledCount = 300

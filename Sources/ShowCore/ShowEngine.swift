@@ -110,6 +110,7 @@ public final class ShowEngine {
     private var lastFlash = -1, lastHoldFlash = -1
     // "Mega drop": the one full-on, all-colours dazzle, kept for the biggest drop of a track and rare over the night
     private var buildPeak: Float = 0, buildLength: Float = 0
+    private var wide = 0.0, quiet = 0.0      // seconds of "whole ceiling lit" / "nothing on" while music plays
     private var megaChecked = -1.0, megaStart: Double?, lastMega = -1e9, megaTrack = -1
 
     public init(zones: [Zone] = [Zone()]) { setZones(zones) }
@@ -356,8 +357,25 @@ public final class ShowEngine {
         case .drop: 0.35
         }
         budget = bigMoment ? 1 : budget * (1.5 - dark)
-        let avg = frame.reduce(Float(0)) { $0 + max($1.x, $1.y, $1.z) } / Float(frame.count)
-        let scale = avg > budget ? budget / avg : 1
+        func scaleFor(_ f: [RGB]) -> Float {
+            let avg = f.reduce(Float(0)) { $0 + max($1.x, $1.y, $1.z) } / Float(f.count)
+            return avg > budget ? budget / avg : 1
+        }
+        let raw = scaleFor(frame)
+        // Never nothing while music plays: when the scene stays near black, a few segments pulse on the beat.
+        let playing = s.level > 0.15 && s.section != .silence && !s.stop && !manual.blackout
+            && !(s.section == .buildup && settings.blackoutBeforeDrop && s.dropETA <= 1)
+        let peak = frame.reduce(Float(0)) { max($0, max($1.x, $1.y, $1.z)) } * raw
+        quiet = playing && peak < 0.12 ? quiet + dt : 0
+        if quiet > 0.5 {
+            for p in pixels {
+                frame[p.index] = pointwiseMax(frame[p.index], pal(c, lane(p)) * mask(c, p, step: c.beatIdx, coverage: 0.3) * (0.25 + 0.5 * c.pulse))
+            }
+        }
+        // No long even wash: when most of the ceiling stays lit for more than ~1 s, even dimly (trails included: eyes
+        // used to the dark see it all), the light gathers into a few slow-moving patches and the rest goes black.
+        let gather = bigMoment ? 0 : Float(min(1, max(0, (wide - 0.75) / 0.5)))
+        let scale = scaleFor(frame)
 
         // Per-60-fps-frame fade of what was lit: trails behind moving shapes (frame-rate independent)
         var decay: Float = switch s.section {
@@ -373,9 +391,17 @@ public final class ShowEngine {
         let k = director.intensity * settings.brightness
         for i in frame.indices {
             buf[i] = pointwiseMax(frame[i] * scale, buf[i] * fadeOut)
+            if gather > 0 {
+                let p = pixels[i]
+                let x: Float = p.h * 2 + Float(p.strip) * 0.37 - Float(c.mb) / 8
+                let m: Float = pow(0.5 + 0.5 * sin(2 * .pi * x), 6)
+                buf[i] *= 1 - gather * (1 - m)
+            }
             out[i] = buf[i] * k
         }
         if manual.blackout { out = .init(repeating: .zero, count: pixels.count); buf = out }
+        let share = Float(out.filter { max($0.x, $0.y, $0.z) > 0.03 }.count) / Float(out.count)
+        wide = share > 0.55 && !bigMoment ? wide + dt : max(0, wide - dt / 2)
 
         // DMX extras
         info.intensity = director.intensity
@@ -662,9 +688,9 @@ public final class ShowEngine {
                 return (pal(c, Int(floor(x + 2)) % 2) * k * lvl, .zero, fx)
             case .wipe:       // every bar, the next colour wipes over the ceiling
                 let x = c.barPhase
-                let col = p.h <= x ? pal(c, c.bar) : pal(c, c.bar - 1)
+                let tail: Float = p.h <= x ? max(0, 1 - (x - p.h) * 4) : 0
                 let edge = max(0, 1 - abs(p.h - x) / 0.05)
-                return (col * lvl * 0.3, pal(c, c.bar + 1) * edge * lvl, fx)
+                return (pal(c, c.bar) * tail * lvl * 0.4, pal(c, c.bar + 1) * edge * lvl, fx)
             case .stack:      // the bar counted on the ceiling: a quarter more each beat
                 let q = Int(p.h * 4)
                 guard q <= c.barBeat else { return (.zero, .zero, fx) }
@@ -729,7 +755,8 @@ public final class ShowEngine {
                 let f = c.phase
                 let env = exp(-f * 10) + (f > 0.2 ? 0.7 * exp(-(f - 0.2) * 10) : 0)
                 let r = abs(p.h - 0.5) * 2
-                return (c.dom * env * (1 - 0.6 * r), c.acc * env * r * 0.5, fx)
+                let core = max(0, 1 - r / (0.3 + 0.4 * env))           // swells out from the middle with each beat
+                return (c.dom * env * core, c.acc * env * core * r * 0.5, fx)
             case .blocks:     // two-colour blocks swapping hard on the beat
                 let b = Int(p.h * 5) + ln + c.beatIdx
                 let k = sin(.pi * frac(Double(p.h * 5))) * (0.4 + 0.6 * c.pulse)
@@ -803,11 +830,15 @@ public final class ShowEngine {
         }
     }
 
-    /// Solid-colour breather: no mapping for a phrase, the eye rests (and the next scene hits harder).
+    /// Breather: no mapping for a phrase, three soft pools (one per strip, in its own colour) breathing with the bar
+    /// and nudged by the kick. The eye rests, the room stays dark, and the next scene hits harder.
     private func solid(_ c: Ctx, _ p: Pixel, _ section: Section) -> (RGB, RGB, RGB) {
-        if section == .drop { return (c.dom * (0.2 + 0.6 * c.pulse), .zero, c.acc * c.crash * 0.6) }
+        let ln = lane(p)
+        let center = 0.2 + 0.6 * hash01(ln + (c.bar / 2) * 3, UInt64(c.s.trackSeed))
+        let pool = pow(max(0, 1 - abs(p.h - center) / 0.18), 2)
+        if section == .drop { return (pal(c, ln) * pool * (0.3 + 0.7 * c.pulse), .zero, c.acc * c.crash * pool * 0.6) }
         let breath = 0.5 - 0.5 * cos(2 * .pi * c.barPhase)
-        return (c.dom * (0.2 + 0.3 * breath), c.acc * c.hit * 0.3, .zero)
+        return (pal(c, ln) * pool * (0.3 + 0.4 * breath + 0.3 * c.kick), c.acc * c.hit * pool * 0.3, .zero)
     }
 
     private func pal(_ c: Ctx, _ i: Int) -> RGB { [c.dom, c.acc, c.alt][(i % 3 + 3) % 3] }
