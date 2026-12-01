@@ -116,7 +116,8 @@ public final class MusicAnalyzer {
     var refSMain: Float = 0            // snare onsets per beat in the full groove (a roll multiplies it)
     var buildCalm = 0
     var buildH0: Float = 0, buildS0: Float = 0   // brightness and snare density when the build started
-    var buildTension: Float = 0                  // 0...1, how far the build has grown from its start                  // beats in a row where a build-up shows no tension any more
+    var buildTension: Float = 0                  // 0...1, how far the build has grown from its start
+    var buildMax: Float = 0, buildPeakBeat = 0   // highest tension so far and the beat it was reached                  // beats in a row where a build-up shows no tension any more
     var tensionStart = 0
     var tensionDensity: Float = 0      // snare onsets per beat over the first 2 bars of the tension span
     var plp: [Float] = []              // predominant local pulse, frames f-1 ... f+plpAhead
@@ -126,6 +127,9 @@ public final class MusicAnalyzer {
     var beatSpec: [[Float]] = []
     var barChroma: [[Float]] = [], barTimbre: [[Float]] = [], barMain: [Bool] = [], barBPM: [Double] = []
     var novelHits = 0
+    // Track memory: everything heard in this track up to 8 bars ago (harmony, timbre of kick bars, tempo)
+    var memChroma = [Float](repeating: 0, count: 12), memTimbre = [Float](repeating: 0, count: 16)
+    var memBars = 0, memMainBars = 0, memBPM = 0.0
     var keyChroma = [Float](repeating: 0, count: 12)
     var kickTimes: [Double] = [], hatTimes: [Double] = []
 

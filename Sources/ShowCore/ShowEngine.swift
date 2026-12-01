@@ -104,17 +104,16 @@ public final class ShowEngine {
 
     public init(zones: [Zone] = [Zone()]) { setZones(zones) }
 
-    /// Two colours per look, spread over the whole colour wheel; red is kept for drops (see render).
-    public static let looks: [Mood: [(RGB, RGB)]] = [
-        .euphoric: [(hex(0xFF2D95), hex(0x00E5FF)), (hex(0xFF7A00), hex(0x1E50FF)), (hex(0xFFC400), hex(0xFF00A0)),
-                    (hex(0x9DFF00), hex(0x7A00FF)), (hex(0x00FFC8), hex(0xFF4FD8)), (hex(0xFFD8A0), hex(0x00C8FF)),
-                    (hex(0x00FF6A), hex(0xFFB000))],
-        .intense: [(hex(0x6A00FF), hex(0xFF9000)), (hex(0x0030FF), hex(0xFF0090)), (hex(0x00B4A0), hex(0xFF5000)),
-                   (hex(0xA000FF), hex(0x00E0FF)), (hex(0xFFA000), hex(0x0040FF)), (hex(0xD0D8FF), hex(0x7000FF))],
-        .chill: [(hex(0x00C9A7), hex(0xFF7EB3)), (hex(0x00A8FF), hex(0xFFAA33)), (hex(0x9D7CFF), hex(0x3DFFB0)),
-                 (hex(0xFFD8A0), hex(0x00B4FF)), (hex(0x7CFF6A), hex(0x00C8FF))],
-        .melancholic: [(hex(0x1030FF), hex(0xB000FF)), (hex(0x3A00C8), hex(0x00B4FF)), (hex(0x00B4A0), hex(0x6A00FF)),
-                       (hex(0xFF7EB3), hex(0x3A00C8)), (hex(0xFFD8A0), hex(0x1E50FF))],
+    /// Festival-style duos: a saturated main colour + its complement / split-complement as accent (neon pops,
+    /// contrast reads in the dark). Spread over the whole wheel, plenty of pink, yellow and green; no whites
+    /// (white is the strobe) and no red main colour (red is kept for drops).
+    public static let looks: [(RGB, RGB)] = [
+        (hex(0xFF1493), hex(0x00E5FF)), (hex(0xFFD000), hex(0xFF00A0)), (hex(0x7CFF00), hex(0x8000FF)),
+        (hex(0x00FF60), hex(0xFF2D95)), (hex(0xFF6A00), hex(0x0050FF)), (hex(0x00FFC8), hex(0xFF00C8)),
+        (hex(0x9000FF), hex(0xFFC800)), (hex(0x1E40FF), hex(0xFFA000)), (hex(0xFF00FF), hex(0x00FF80)),
+        (hex(0x00D0FF), hex(0xFF7A00)), (hex(0xFF0070), hex(0xFFE000)), (hex(0x00E070), hex(0x7A00FF)),
+        (hex(0xB000FF), hex(0xA0FF00)), (hex(0x0020FF), hex(0xFF3CB4)), (hex(0xFFB000), hex(0x00C8B4)),
+        (hex(0xFF4FD8), hex(0x3DFFB0)),
     ]
 
     public func setZones(_ z: [Zone]) {
@@ -236,6 +235,14 @@ public final class ShowEngine {
         }
         let fade = Float(min(1, (t - transitionStart) / 0.8))
 
+        // Build end: cold-white strobe. Drop: colour strobe (main / accent, a cold-white flash every 4th),
+        // never saturated red (seizure risk of its own, BT.1702)
+        let flashN = Int(beats * max(rate, 1))
+        var strobeColor = coldWhite
+        if s.section == .drop, flashN % 4 != 3 {
+            let col = flashN % 2 == 0 ? dom : acc
+            strobeColor = isRed(col) ? coldWhite : col
+        }
         var frame = [RGB](repeating: .zero, count: pixels.count)
         let white = RGB(1, 1, 1)
         for p in pixels {
@@ -244,11 +251,11 @@ public final class ShowEngine {
                 var c2 = c; c2.s.section = pk.section
                 col = lerp(shade(c2, p, pk), col, fade)
             }
-            if rate > 0 { col = strobeOn ? white : col * 0.15 }
+            if rate > 0 { col = strobeOn ? strobeColor : col * 0.15 }
             if manual.strobeHold {
                 let hz = min(director.maxFlashHz, 2 + 8 * Double(settings.strobe))
                 let on = (t * hz).truncatingRemainder(dividingBy: 1) < 0.3
-                col = director.strobeAllowed ? (on ? white : .zero) : dom * (on ? 1 : 0.1)
+                col = director.strobeAllowed ? (on ? coldWhite : .zero) : dom * (on ? 1 : 0.1)
             }
             frame[p.index] = col.clamped(lowerBound: .zero, upperBound: white)
         }
@@ -310,8 +317,10 @@ public final class ShowEngine {
             let skipped = manual.paletteShift != lookShift
             guard s.trackID != lookTrack || skipped, established, !(manual.lockLook && !skipped && lookTrack != -1) else { return blendLook(t) }
             if skipped, !lookName.isEmpty { settings.dislikedLooks.insert(lookName) }   // "other colours" = don't show me that one again
-            let fam = Self.looks[s.mood]!
-            let liked = fam.indices.filter { !settings.dislikedLooks.contains("\(s.mood.rawValue)#\($0)") }
+            // Mood detection is too coarse to pick colours (most electronic tracks are minor = "intense"):
+            // every track draws from the whole set
+            let fam = Self.looks
+            let liked = fam.indices.filter { !settings.dislikedLooks.contains("look#\($0)") }
             var pool = liked.isEmpty ? Array(fam.indices) : liked
             // A new track never keeps the previous track's main colour
             if !skipped, lookTrack != -1 {
@@ -319,7 +328,7 @@ public final class ShowEngine {
                 if !other.isEmpty { pool = other }
             }
             let idx = pool[((s.trackSeed + manual.paletteShift) % pool.count + pool.count) % pool.count]
-            lookName = "\(s.mood.rawValue)#\(idx)"
+            lookName = "look#\(idx)"
             target = (fam[idx].0, fam[idx].1)
         }
         lookTrack = s.trackID
@@ -430,7 +439,7 @@ public final class ShowEngine {
 
     /// Returns (base/wash, accents, fx) for one pixel. Black is the canvas; white is kept for the strobe.
     private func layers(_ c: Ctx, _ p: Pixel, _ key: SceneKey) -> (RGB, RGB, RGB) {
-        let s = c.s, white = RGB(1, 1, 1), u = p.u
+        let s = c.s, white = coldWhite, u = p.u
         let t = Float(c.t)
         let sparkle: Float = !c.diffuser && spark(p.index, c.seed) ? c.hat * s.high * 0.5 : 0
         if key.variant == -1 { return solid(c, p, key.section) }
@@ -491,7 +500,7 @@ public final class ShowEngine {
             if s.stop || (c.blackoutBeforeDrop && s.dropETA <= 1 && s.buildup > 0.4) { return (.zero, .zero, .zero) }
             let pr = s.buildup
             let calm: Float = s.dropETA < 4 ? max(0.25, Float(s.dropETA) / 4) : 1     // hold back before the drop
-            let tint = lerp(c.dom, white, pr * 0.6)
+            let tint = lerp(c.dom, white, pr * 0.35)                                // a touch of cold white, never a white wash
             let swell = exp(-c.subPhase * 2)                                       // soft pulses that speed up
             if key.variant == 1 {   // a scanner bar that speeds up with the build
                 let speed: Double = pr < 0.5 ? 1 : pr < 0.8 ? 2 : 4
@@ -544,7 +553,8 @@ public final class ShowEngine {
         for p in ranges[i] {
             var c = colors[p]
             var w: Float = 0
-            if rgbw { w = min(c.x, c.y, c.z); c -= w }
+            // The W LED is usually warm white: only warm / neutral colours use it, cold whites stay on RGB
+            if rgbw, c.x >= c.z { w = min(c.x, c.y, c.z); c -= w }
             let g = SIMD4<Float>(c.x, c.y, c.z, w)
             var v = SIMD4<Float>(pow(g.x, settings.gamma), pow(g.y, settings.gamma), pow(g.z, settings.gamma), pow(g.w, settings.gamma)) * 255 + dither[p]
             v = v.clamped(lowerBound: .zero, upperBound: SIMD4(repeating: 255))
@@ -556,6 +566,11 @@ public final class ShowEngine {
         return out
     }
 }
+
+/// Cold white (≈ 6500 K look on RGB LEDs): the strobe colour, unlike the warm "ceiling lamp" white.
+let coldWhite = RGB(0.7, 0.85, 1)
+
+func isRed(_ c: RGB) -> Bool { c.x > 0.6 && c.y < 0.3 && c.z < 0.35 }
 
 private enum GridShape { case scanner, chase, wave, ripple, mirror, beam }
 

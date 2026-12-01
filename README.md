@@ -46,7 +46,9 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
 - 2 à 4 scènes par section, dans un ordre propre à chaque morceau ; une phrase sur 4 des longues sections est une **respiration en couleur unie**.
 - **Sécurité photosensible** : 3 flashs/s au plus (WCAG 2.3.1, ITU-R BT.1702) dans tous les profils sauf « Festival » (6/s, avec avertissement) ; pas de flash rouge saturé en profils Doux et Sécurité.
 - **Confort des yeux** : pas de flash à chaque temps, des lumières qui montent et descendent en douceur ; le vrai strobe blanc est réservé à la fin des montées et aux premiers temps du drop (fader Strobe, coupé en profils Doux / Sécurité photosensible).
-- Palettes variées sur tout le cercle des couleurs ; deux morceaux de suite n'ont jamais la même couleur principale ; le rouge est gardé pour les drops intenses.
+- 16 duos de couleurs façon festival (couleur saturée + complémentaire : rose/cyan, jaune/magenta, vert/violet…), tirés pour chaque morceau ; deux morceaux de suite n'ont jamais la même couleur principale ; pas de blanc comme couleur, le rouge est gardé pour les drops intenses.
+- Strobe blanc froid en fin de montée, strobe de couleur au drop. Sur les bandes RGBW, la LED blanche (souvent chaude) ne sert qu'aux teintes chaudes.
+- Changement de morceau : il faut une autre tonalité que tout le morceau entendu jusque-là, confirmée par le son ou le tempo pendant 6 mesures (seuils mesurés sur de vrais morceaux et mix). `swift run -c release ShowEval --trace <fichiers audio>` montre ce que voit l'analyse.
 - Tempo : impulsion locale prédominante (PLP) pour garder la phase sans kick ; dans un mix à deux tempos, le nouveau doit dominer 4 mesures avant d'être adopté.
 - **Mode diffuseur** (LEDs derrière un voile) : formes larges, traînées longues, pas d'étincelles d'un seul pixel.
 - **Bandes sur un même câble DATA** (Appareils › zone WLED › « Bandes sur ce câble DATA ») : choisis le nombre de bandes ; la bande sélectionnée s'allume en rouge sur les vraies LEDs pour ajuster sa longueur. Ordre et sens sont déduits du câble (montage en S), les effets traversent toutes les bandes dans le même sens.

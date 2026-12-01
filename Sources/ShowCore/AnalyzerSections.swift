@@ -65,6 +65,7 @@ extension MusicAnalyzer {
         if isTension(s), !isTension(state.section), state.section != .drop { tensionStart = state.beatCount }
         if s == .buildup, state.section != .buildup {
             buildH0 = mean(beatH.suffix(4)); buildS0 = mean(beatS.suffix(4)); buildTension = 0
+            buildMax = 0; buildPeakBeat = state.beatCount
         }
         state.section = s
         state.sectionStart = state.time
@@ -188,7 +189,11 @@ extension MusicAnalyzer {
             let calm = kd8 >= 0.75 && bassRatio >= 0.85 && !tensionUp && !riser && !roll
             buildCalm = calm ? buildCalm + 1 : 0
             let faded = kd8 < 0.6 && !tensionUp && !riser && !roll && !densityRoll && eSlope < -0.03
-            if buildCalm < 8, !faded { pending2 = nil; return }
+            if buildTension > buildMax + 0.02 { buildMax = buildTension; buildPeakBeat = state.beatCount }
+            // Real tracks have busy percussion that looks like a roll forever: a build that stopped growing for
+            // 8 bars, or that lasts more than 32 bars, is let go (it was a groove after all)
+            let stale = state.beatCount - buildPeakBeat > 32 || since > 128
+            if buildCalm < 8, !faded, !stale { pending2 = nil; return }
         } else {
             buildCalm = 0
         }
@@ -233,8 +238,9 @@ extension MusicAnalyzer {
 
     // MARK: - Track changes inside a DJ set
 
-    /// Novelty between the last 4 bars and bars [-24, -8): harmony (chroma) + timbre of the bars with a kick
-    /// + tempo. Break-downs (no kick) can never trigger a change, so the drop of the same track does not either.
+    /// Track change = the last 8 bars no longer sound like *anything* heard in this track so far
+    /// (its whole memory, not the previous section): another key, another kick/bass sound, another tempo.
+    /// Comparing with the whole track keeps a drop, a chorus or a break from looking like a new track.
     func onBar() {
         let ch = meanChroma(4)
         var tb = [Float](repeating: 0, count: 16)
@@ -242,24 +248,40 @@ extension MusicAnalyzer {
         barChroma.append(ch); barTimbre.append(tb); barMain.append(kickDensity(4) >= 0.75); barBPM.append(state.bpm)
         if barChroma.count > 64 { barChroma.removeFirst(); barTimbre.removeFirst(); barMain.removeFirst(); barBPM.removeFirst() }
         let n = barChroma.count
-        guard n >= 24 else { state.transition = 0; return }
-        func avg(_ rows: ArraySlice<[Float]>) -> [Float] {
-            var m = [Float](repeating: 0, count: rows.first?.count ?? 0)
-            for r in rows { for i in m.indices { m[i] += r[i] } }
-            return m
-        }
-        let rec = (n - 4)..<n, ref = (n - 24)..<(n - 8)
-        let dC = 1 - cosine(avg(barChroma[rec]), avg(barChroma[ref]))
-        let recMain = rec.filter { barMain[$0] }, refMain = ref.filter { barMain[$0] }
-        let dT = recMain.count >= 3 && refMain.count >= 4
-            ? 1 - cosine(avg(ArraySlice(recMain.map { barTimbre[$0] })), avg(ArraySlice(refMain.map { barTimbre[$0] }))) : 0
-        let bpmRec = barBPM[rec].reduce(0, +) / 4, bpmRef = barBPM[ref].reduce(0, +) / 16
-        let dB = bpmRef > 0 ? abs(bpmRec - bpmRef) / bpmRef : 0
-        let mainNow = recMain.count >= 3
-        state.transition = mainNow ? min(1, 0.5 * dC / 0.12 + 0.5 * dT / 0.04) : 0
-        let changed = mainNow && ((dC >= 0.12 && dT >= 0.025) || dT >= 0.06 || dB >= 0.04)
-        novelHits = changed ? novelHits + 1 : max(0, novelHits - 1)
-        if novelHits >= 4 { newTrack() }
+        guard n > 8 else { state.transition = 0; return }
+        // The bar 8 bars ago joins the memory: the recent window is never compared with itself
+        let old = n - 9
+        let nc = norm(barChroma[old])
+        for i in 0..<12 { memChroma[i] += nc[i] }
+        if barMain[old] { let nt = norm(barTimbre[old]); for i in 0..<16 { memTimbre[i] += nt[i] }; memMainBars += 1 }
+        if barBPM[old] > 0 { memBPM += (barBPM[old] - memBPM) / Double(memBars + 1) }
+        memBars += 1
+        guard memBars >= 16 else { state.transition = 0; return }
+
+        let rec = (n - 8)..<n
+        var rc = [Float](repeating: 0, count: 12)
+        for r in rec { let c = norm(barChroma[r]); for i in 0..<12 { rc[i] += c[i] } }
+        let dC = 1 - cosine(rc, memChroma)
+        let recMain = rec.filter { barMain[$0] }
+        var rt = [Float](repeating: 0, count: 16)
+        for r in recMain { let t = norm(barTimbre[r]); for i in 0..<16 { rt[i] += t[i] } }
+        let dT = recMain.count >= 6 && memMainBars >= 8 ? 1 - cosine(rt, memTimbre) : 0
+        let bpmRec = barBPM.suffix(4).reduce(0, +) / 4
+        let dB = memBPM > 0 && bpmRec > 0 ? abs(bpmRec - memBPM) / memBPM : 0
+        let mainNow = recMain.count >= 6
+        // Measured on real tracks: inside one track the timbre jumps at every drop and the tempo estimate
+        // can slip, but the harmony stays put. So a new track needs another key, confirmed by sound or tempo.
+        // Thresholds from real tracks: inside one track dC stayed ≤ 0.072 once the memory had 24 bars;
+        // real DJ blends and playlist changes held dC ≥ 0.08 for 6+ bars
+        let changed = mainNow && memBars >= 24 && dC >= 0.08 && (dT >= 0.08 || dB >= 0.04)
+        if mainNow { novelHits = changed ? novelHits + 1 : max(0, novelHits - 2) }   // kick-less bars prove nothing
+        state.transition = Float(novelHits) / 6                              // how sure we are a new track is coming
+        if novelHits >= 6 { newTrack() }
+    }
+
+    private func norm(_ v: [Float]) -> [Float] {
+        let s = v.reduce(0, +)
+        return s > 0 ? v.map { $0 / s } : v
     }
 
     func newTrack() {
@@ -270,14 +292,19 @@ extension MusicAnalyzer {
         novelHits = 0
         chorusPrints.removeAll()
         for i in 0..<12 { keyChroma[i] *= 0.3 }
-        barChroma = Array(barChroma.suffix(4)); barTimbre = Array(barTimbre.suffix(4))
-        barMain = Array(barMain.suffix(4)); barBPM = Array(barBPM.suffix(4))
+        // The new track's memory starts from its last 8 bars (the ones that showed the change)
+        barChroma = Array(barChroma.suffix(8)); barTimbre = Array(barTimbre.suffix(8))
+        barMain = Array(barMain.suffix(8)); barBPM = Array(barBPM.suffix(8))
+        memChroma = .init(repeating: 0, count: 12); memTimbre = .init(repeating: 0, count: 16)
+        memBars = 0; memMainBars = 0; memBPM = 0
     }
 
     func clearBeats() {
         beatE.removeAll(); beatB.removeAll(); beatH.removeAll(); beatC.removeAll(); beatSpec.removeAll()
         beatPE.removeAll(); beatPB.removeAll(); beatS.removeAll(); beatK.removeAll(); beatChroma.removeAll()
         barChroma.removeAll(); barTimbre.removeAll(); barMain.removeAll(); barBPM.removeAll()
+        memChroma = .init(repeating: 0, count: 12); memTimbre = .init(repeating: 0, count: 16)
+        memBars = 0; memMainBars = 0; memBPM = 0
     }
 
     func resetTrack() {

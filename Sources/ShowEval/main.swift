@@ -13,6 +13,28 @@ import ShowCore
 //     `break` labels are read but not scored yet.
 
 let args = CommandLine.arguments
+
+// `ShowEval --trace <audio>...`: what the live analyzer sees, section by section (no labels needed).
+if args.count >= 3, args[1] == "--trace" {
+    for path in args.dropFirst(2) {
+        guard let audio = try? AudioFile.mono(url: URL(fileURLWithPath: path)) else { print(path, "illisible"); continue }
+        let a = MusicAnalyzer(sampleRate: audio.sampleRate)
+        var prev = a.state, i = 0, line = ""
+        var maxTransition: Float = 0
+        while i < audio.samples.count {
+            a.process(Array(audio.samples[i..<min(i + 512, audio.samples.count)]))
+            let s = a.state
+            maxTransition = max(maxTransition, s.transition)
+            if s.section != prev.section { line += String(format: " %.0f %@", s.time, s.section.rawValue) }
+            if s.trackID > prev.trackID { line += String(format: " [%.0f NOUVEAU MORCEAU]", s.time) }
+            prev = s
+            i += 512
+        }
+        print("\(URL(fileURLWithPath: path).lastPathComponent): bpm \(Int(a.state.bpm)) \(a.state.mood.rawValue) transition max \(Int(maxTransition * 100))%\n ", line)
+    }
+    exit(0)
+}
+
 guard args.count == 2 else {
     print("Usage: swift run -c release ShowEval <dossier>\n  audio (wav/aif/aiff/mp3/m4a/flac) + <nom>.beats (\"temps [position]\", position 1 = premier temps)\n"
         + "  et/ou <nom>.labels (\"secondes label\", label = drop | notdrop | buildup | break | track)")

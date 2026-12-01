@@ -42,7 +42,8 @@ extension MusicAnalyzer {
         // Silence is relative to the recent loudness, so a low system volume is not "silence"
         silentFrames = rms < max(1e-5, levelMax * 0.01) ? silentFrames + 1 : 0
         let silent = Double(silentFrames) > fps * 1.5
-        if silentFrames == Int(fps * 3) { resetTrack() }   // once per silence
+        // Only a real stop resets the track: songs have silent breaks, playlists have 1-2 s gaps between tracks
+        if silentFrames == Int(fps * 8) { resetTrack() }   // once per silence
 
         // Dual auto-gain: slow (~25 s) for the song, fast (~2 s) for the moment
         levelMax = max(rms, levelMax * 0.9997, 1e-5)
