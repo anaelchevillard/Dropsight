@@ -108,6 +108,9 @@ public final class ShowEngine {
     private var lookTrack = -1, lookShift = 0
     private var lookName = ""
     private var lastFlash = -1, lastHoldFlash = -1
+    // "Mega drop": the one full-on, all-colours dazzle, kept for the biggest drop of a track and rare over the night
+    private var buildPeak: Float = 0, buildLength: Float = 0
+    private var megaChecked = -1.0, megaStart: Double?, lastMega = -1e9, megaTrack = -1
 
     public init(zones: [Zone] = [Zone()]) { setZones(zones) }
 
@@ -224,6 +227,21 @@ public final class ShowEngine {
         let driving = s.drive > 0.6 && [.verse, .chorus, .drop].contains(s.section)
         let impactStrobe = t - s.lastImpact > 0.3 && t - s.lastImpact < 0.3 + 2 * period && s.drive > 0.3
         let barEnd = driving && barBeat == 3 && bar % 4 == 3
+        // Mega drop: decided once, a quarter second into a drop. Needs a long build that went all the way, a loud drop,
+        // a club / festival profile, no other one on this track and none in the last 10 minutes.
+        switch s.section {
+        case .buildup: buildPeak = max(buildPeak, s.buildup); buildLength = max(buildLength, sectionBeats)
+        case .drop:
+            if megaChecked != s.sectionStart, t - s.sectionStart >= 0.25 {
+                megaChecked = s.sectionStart
+                let big = buildPeak >= 0.85 && buildLength >= 32 && s.level >= 0.7 && director.strobeAllowed
+                    && (settings.profile == .club || settings.profile == .festival) && s.trackID != megaTrack && t - lastMega > 600
+                if big { megaStart = s.sectionStart; lastMega = t; megaTrack = s.trackID }
+                buildPeak = 0; buildLength = 0
+            }
+        default: buildPeak = 0; buildLength = 0
+        }
+        let mega = megaStart.map { t >= $0 + 0.35 && t < $0 + 0.35 + 8 * period && s.section == .drop } ?? false
         let rate = (buildEnd || dropStart || impactStrobe || barEnd) && director.strobeAllowed
             ? director.rate(period: period, wanted: 4 * fader) : 0
         // A real strobe is a very short flash: one frame per flash. Freezes the motion, dazzles, but adds little
@@ -309,6 +327,14 @@ public final class ShowEngine {
                 col = lerp(shade(c2, p, pk), col, max(0, min(1, fade * 1.6 - edge * 0.6)))
             }
             if rate > 0 { col = strobeOn ? strobeColor : col * 0.15 }
+            if mega {   // 2 bars of long full flashes, every strip its own colour, the whole wheel in turn, cold white every 3rd
+                let fr = director.rate(period: period, wanted: 2)
+                let x = absBeats * max(fr, 0.5)
+                let n = Int(x), lnI = p.strips > 1 ? p.strip : min(2, Int(p.h * 3))
+                let flash = n % 3 == 2 ? coldWhite : hsv(frac(Double(n) * 0.37 + Double(lnI) / 3), 1, 1)
+                let run = hsv(frac(Double(p.h) * 0.5 + Double(lnI) / 3 + absBeats / 2), 1, 0.35)   // rainbow racing between flashes
+                col = fr > 0 && frac(x) < 0.4 ? flash : run
+            }
             if manual.strobeHold {
                 let hz = min(director.maxFlashHz, 2 + 8 * Double(settings.strobe))
                 let idx = Int(t * hz)
@@ -320,7 +346,7 @@ public final class ShowEngine {
         }
 
         // Light budget: the room is never flooded, except for the short "big moments"
-        let bigMoment = (s.section == .drop && (c.sinceSection < 0.4 || phraseHit(c) > 0.3)) || c.crash > 0.5 || manual.strobeHold || rate > 0 || c.sinceImpact < 0.3
+        let bigMoment = mega || (s.section == .drop && (c.sinceSection < 0.4 || phraseHit(c) > 0.3)) || c.crash > 0.5 || manual.strobeHold || rate > 0 || c.sinceImpact < 0.3
         var budget: Float = switch s.section {
         case .silence: 0
         case .intro, .breakdown: 0.10
@@ -341,7 +367,7 @@ public final class ShowEngine {
         case .buildup: 0.85
         case .drop: 0.88
         }
-        if rate > 0 || manual.strobeHold { decay = 0 }                                  // a flash leaves no glow
+        if rate > 0 || manual.strobeHold || mega { decay = 0 }                                  // a flash leaves no glow
         let fadeOut = pow(decay, Float(max(dt, 1.0 / 120) * 60))
         var out = [RGB](repeating: .zero, count: pixels.count)
         let k = director.intensity * settings.brightness
@@ -353,7 +379,7 @@ public final class ShowEngine {
 
         // DMX extras
         info.intensity = director.intensity
-        info.strobe = rate > 0
+        info.strobe = rate > 0 || mega
         info.fog = s.section == .drop && c.sinceSection < 3 && (settings.profile == .club || settings.profile == .festival)
         let speed: Float = s.section == .drop ? 4 : 1
         info.pan = 0.5 + 0.4 * sin(2 * .pi * c.barPhase * speed / 4 + Float(bar / 8))
@@ -661,6 +687,8 @@ public final class ShowEngine {
             let calm: Float = s.dropETA < 4 ? max(0.25, Float(s.dropETA) / 4) : 1     // hold back before the drop
             let tint = lerp(c.dom, white, pr * 0.35)                                // a touch of cold white, never a white wash
             let swell = exp(-c.subPhase * 2)                                       // soft pulses that speed up
+            // fills sweep the whole strip, every 4 bars, then 2, then 1 as the build grows (progress alone stalls ~0.7)
+            let fill = frac(c.mb / (pr < 0.5 ? 16 : pr < 0.8 ? 8 : 4))
             switch anim {
             case .scanner:    // a scanner bar that speeds up with the build
                 let speed: Double = pr < 0.5 ? 1 : pr < 0.8 ? 2 : 4
@@ -676,11 +704,11 @@ public final class ShowEngine {
                 return (tint * k * (0.2 + 0.6 * pr) * calm, c.acc * k * c.snare * 0.4, .zero)
             case .closing:    // the ends fill in towards a pulsing core as the build grows
                 let d = abs(p.h - 0.5) * 2
-                let lit: Float = d > 1 - pr * 0.9 ? 1 : 0
+                let lit: Float = d > 1 - fill ? 1 : 0
                 let core: Float = d < 0.1 ? swell : 0
                 return (tint * lit * (0.1 + 0.35 * pr) * calm, c.acc * core * (0.3 + 0.5 * pr) * calm, .zero)
             default:          // light fills the ceiling as the build grows
-                let rise: Float = p.h <= 0.15 + 0.85 * pr ? 1 : 0.1
+                let rise: Float = p.h <= fill ? 1 : 0.1
                 let m = mask(c, p, step: Int(c.mb * c.strobeRate), coverage: c.coverage)
                 return (tint * rise * (0.08 + 0.3 * pr) * calm, tint * m * rise * swell * (0.2 + 0.5 * pr) * calm, .zero)
             }

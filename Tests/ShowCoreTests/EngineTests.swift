@@ -39,6 +39,33 @@ final class EngineTests: XCTestCase {
         XCTAssertGreaterThan(Float(differ) / Float(frames), 0.3)
     }
 
+    /// The all-colours dazzle comes after a big build-up, once per track only.
+    func testMegaDropIsRare() {
+        var z = Zone(); z.ledCount = 105; z.host = "x"
+        let e = ShowEngine(zones: z.split(into: 3))
+        var s = MusicState(); s.bpm = 120; s.period = 0.5; s.level = 0.9; s.trackID = 1
+        func megaFrames(from t0: Double) -> Int {
+            s.section = .buildup; s.sectionStart = t0; s.sectionStartBeat = Int(t0 * 2); s.buildup = 0.95
+            for f in 0..<(20 * 60) { _ = e.render(s, at: t0 + Double(f) / 60) }      // 20 s = 40 beats of build
+            let d = t0 + 20
+            s.section = .drop; s.sectionStart = d; s.sectionStartBeat = Int(d * 2)
+            var n = 0
+            for f in 0..<(5 * 60) {
+                let c = e.render(s, at: d + Double(f) / 60)
+                guard f > 30 else { continue }                                           // after the drop's entry hit
+                let hues = Set([c[10], c[50], c[90]].map { (q: RGB) -> Int in
+                    let r = Int(q.x * 4), g = Int(q.y * 4), b = Int(q.z * 4)
+                    return r * 100 + g * 10 + b
+                })
+                if [c[10], c[50], c[90]].allSatisfy({ max($0.x, $0.y, $0.z) > 0.6 }), hues.count == 3 { n += 1 }   // bright, each strip its own colour
+            }
+            return n
+        }
+        let first = megaFrames(from: 0), second = megaFrames(from: 100)
+        XCTAssertGreaterThan(first, 40)
+        XCTAssertLessThan(second, first / 4, "not twice on the same track")
+    }
+
     func testStripEditing() {
         var dmx = Zone(); dmx.kind = .artnet
         var w = Zone(); w.host = "10.0.0.2"; w.ledCount = 300
