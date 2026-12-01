@@ -13,18 +13,32 @@ struct Part {
     var bassHz = 50.0
 }
 
+/// Seeded so the synthetic sets (and the tests on them) are identical on every run.
+struct SplitMix64: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
 final class ShowCoreTests: XCTestCase {
     let sr = 48000.0
 
-    func render(_ parts: [Part], bpm: Double = 126) -> [Float] {
+    /// `ramp`: tempo drift in BPM per second (DJ pitch-bending into the next track).
+    func render(_ parts: [Part], bpm: Double = 126, ramp: Double = 0) -> [Float] {
         var out: [Float] = []
-        var rng = SystemRandomNumberGenerator()
+        var rng = SplitMix64(state: 42)
         var t0 = 0.0
         for p in parts {
             let n = Int(p.seconds * sr)
             for i in 0..<n {
                 let t = t0 + Double(i) / sr
-                let beat = t * bpm / 60
+                let beat = (bpm * t + ramp * t * t / 2) / 60
+                let bpm = bpm + ramp * t
                 let tb = (beat - floor(beat)) * 60 / bpm
                 let th = ((beat + 0.5) - floor(beat + 0.5)) * 60 / bpm
                 var x = p.kick * Float(sin(2 * .pi * p.kickHz * tb) * exp(-tb / 0.08))
@@ -80,6 +94,9 @@ final class ShowCoreTests: XCTestCase {
         let drop = firstTime(s) { $0.section == .drop }
         XCTAssertNotNil(drop)
         XCTAssertEqual(drop ?? 0, 36, accuracy: 1)
+        // the roll starts at 28 s: the build-up must show within ~3 beats, and not during the plain break
+        let build = firstTime(s) { $0.section == .buildup }
+        XCTAssertEqual(build ?? 0, 29, accuracy: 1)
     }
 
     /// Kicks coming back after a 1-bar cut inside a groove are not a drop (classic DJ trick / transition).
@@ -171,11 +188,49 @@ final class ShowCoreTests: XCTestCase {
         XCTAssertEqual(DDP.packets([1, 2, 3, 4], sequence: 1, rgbw: true, pixelOffset: 10)[0][7], 40)
     }
 
+    /// BS.1770: a 997 Hz sine of peak A reads 20·log10(A) − 3.01 LUFS (K-weighting is +0.69 dB there,
+    /// cancelling the −0.691 offset), at every sample rate.
+    func testLoudnessCalibration() {
+        for rate in [44100.0, 48000] {
+            let s = (0..<Int(4 * rate)).map { Float(0.1 * sin(2 * .pi * 997 * Double($0) / rate)) }
+            let a = MusicAnalyzer(sampleRate: rate)
+            a.process(s)
+            XCTAssertEqual(a.state.loudness, -23.01, accuracy: 0.1, "\(rate) Hz")
+        }
+    }
+
     func testBeatEval() {
         XCTAssertEqual(BeatEval.fMeasure(estimated: [1, 2, 3], reference: [1.02, 2.5, 3]), 2.0 / 3, accuracy: 1e-9)
         let r = BeatEval.track(samples: render([Part(seconds: 15)], bpm: 120), sampleRate: sr)
         let ref = stride(from: 6.0, to: 15, by: 0.5).map { $0 }
         XCTAssertGreaterThan(BeatEval.fMeasure(estimated: r.beats.filter { $0 > 6 }, reference: ref), 0.8)
+    }
+
+    /// Tempo drifting 124 → 128 BPM: the grid must follow the drift, not just the average tempo.
+    func testBeatTrackingFollowsDrift() {
+        let (b0, ramp, dur) = (124.0, 4.0 / 40, 40.0)
+        let r = BeatEval.track(samples: render([Part(seconds: dur)], bpm: b0, ramp: ramp), sampleRate: sr)
+        // beat k is at the root of (b0·t + ramp·t²/2) / 60 = k
+        let ref = (1...Int((b0 * dur + ramp * dur * dur / 2) / 60)).map { k in (-b0 + sqrt(b0 * b0 + 120 * ramp * Double(k))) / ramp }
+            .filter { $0 > 10 }
+        let f = BeatEval.fMeasure(estimated: r.beats.filter { $0 > 10 }, reference: ref)
+        XCTAssertGreaterThan(f, 0.8)
+        XCTAssertEqual(r.bpm, 128, accuracy: 1.5)
+    }
+
+    /// A DJ mixes a 124 BPM track into a 130 BPM one over 16 s: one clean tempo switch, no flip-flop in the blend.
+    func testTempoSwitchInMix() {
+        let a = render([Part(seconds: 60)], bpm: 124)
+        let b = render([Part(seconds: 60, kick: 0.8, bass: 0.5, hats: 0.03, chord: [370.0, 440.0, 554.4], kickHz: 45, bassHz: 73)], bpm: 130)
+        var at40 = 0.0, at70 = 0.0, last = 0.0, changes = 0
+        _ = run(mix(a, b, fade: 16)) {
+            if at40 == 0, $0.time > 40 { at40 = $0.bpm }
+            if at70 == 0, $0.time > 70 { at70 = $0.bpm }
+            if last == 0 { last = $0.bpm } else if abs($0.bpm - last) > 2 { changes += 1; last = $0.bpm }
+        }
+        XCTAssertEqual(at40, 124, accuracy: 1.5)
+        XCTAssertEqual(at70, 130, accuracy: 1.5)
+        XCTAssertEqual(changes, 1, "one switch, no glide through the blend's mixed tempo")
     }
 
     func testDDPSplitsPackets() {
@@ -186,5 +241,12 @@ final class ShowCoreTests: XCTestCase {
         XCTAssertEqual(p[1][0], 0x41)
         XCTAssertEqual(Array(p[1][4..<8]), [0, 0, 0x05, 0xA0])
         XCTAssertEqual(Array(p[1][8..<10]), [0, 60])
+    }
+
+    /// Kicks stop after 10 s (offbeat hats only): the grid phase must stay tight from the onset pulse alone (PLP).
+    func testBeatPhaseWithoutKicks() {
+        let r = BeatEval.track(samples: render([Part(seconds: 10), Part(seconds: 30, kick: 0, bass: 0, hats: 0.3)], bpm: 126), sampleRate: sr)
+        let ref = stride(from: 60.0 / 126, to: 40, by: 60.0 / 126).filter { $0 > 12 }
+        XCTAssertGreaterThan(BeatEval.fMeasure(estimated: r.beats.filter { $0 > 12 }, reference: ref, tolerance: 0.025), 0.65)
     }
 }
