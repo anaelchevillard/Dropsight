@@ -89,6 +89,29 @@ final class EngineTests: XCTestCase {
         }
     }
 
+    /// Every drop scene uses the whole length of every strip (no light stopping half-way).
+    func testDropScenesReachBothEnds() {
+        var z = Zone(); z.ledCount = 106; z.host = "x"
+        for seed in 0..<30 {
+            let e = ShowEngine(zones: z.split(into: 3))
+            let ranges = e.ranges
+            var s = MusicState(); s.bpm = 128; s.period = 60 / 128; s.level = 0.8; s.kickStrength = 1
+            s.section = .drop; s.sectionStart = -600; s.sectionStartBeat = -1280; s.trackSeed = seed
+            var ends = [Float](repeating: 0, count: ranges.count * 2)
+            let t0 = Double(seed) * 16 + 2
+            for f in 0..<(6 * 60) {
+                let t = t0 + Double(f) / 60
+                s.lastKick = floor(t / s.period) * s.period                      // a kick on every beat
+                let c = e.render(s, at: t)
+                for (i, r) in ranges.enumerated() {
+                    ends[2 * i] = max(ends[2 * i], c[r.lowerBound..<r.lowerBound + 3].map { max($0.x, $0.y, $0.z) }.max()!)
+                    ends[2 * i + 1] = max(ends[2 * i + 1], c[r.upperBound - 3..<r.upperBound].map { max($0.x, $0.y, $0.z) }.max()!)
+                }
+            }
+            XCTAssertTrue(ends.allSatisfy { $0 > 0.2 }, "seed \(seed): ends \(ends)")
+        }
+    }
+
     func testStripEditing() {
         var dmx = Zone(); dmx.kind = .artnet
         var w = Zone(); w.host = "10.0.0.2"; w.ledCount = 300
@@ -111,7 +134,12 @@ final class EngineTests: XCTestCase {
         e.manual.strobeHold = true
         var s = MusicState(); s.bpm = 128; s.period = 60 / 128; s.section = .chorus
         var lit = [Bool]()
-        for f in 0..<120 { lit.append((e.render(s, at: Double(f) / 60).first?.z ?? 0) > 0.5) }
+        for f in 0..<120 {
+            let c = e.render(s, at: Double(f) / 60)
+            let on = c.filter { $0.z > 0.5 }.count
+            XCTAssertTrue(on == 0 || on == c.count, "a flash lights every LED")
+            lit.append(on == c.count)
+        }
         let flashes = lit.indices.filter { lit[$0] }.count
         XCTAssertGreaterThan(flashes, 3)
         XCTAssertFalse(lit.indices.dropFirst().contains { lit[$0] && lit[$0 - 1] }, "no flash lasts two frames")

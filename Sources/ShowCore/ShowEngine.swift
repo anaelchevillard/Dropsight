@@ -110,6 +110,7 @@ public final class ShowEngine {
     private var lastFlash = -1, lastHoldFlash = -1
     // "Mega drop": the one full-on, all-colours dazzle, kept for the biggest drop of a track and rare over the night
     private var buildPeak: Float = 0, buildLength: Float = 0
+    private var lightAvg: Float = 0.2
     private var wide = 0.0, quiet = 0.0      // seconds of "whole ceiling lit" / "nothing on" while music plays
     private var megaChecked = -1.0, megaStart: Double?, lastMega = -1e9, megaTrack = -1
 
@@ -208,7 +209,7 @@ public final class ShowEngine {
         // 3 reversed + staggered, 4 middle strip mirrored half a bar late. Together for the first phrase of a drop (unity hits).
         let desync = s.section == .drop && sectionBeats < 32 ? 0
             : Int(mix64(UInt64(s.trackSeed) &+ UInt64(phraseIdx) &* 0xA24B_AED4_963E_E407) % 5)
-        if [.verse, .chorus, .drop].contains(s.section), sectionBeats > 32, phraseIdx % 4 == 3 { variant = -1 }
+        if [.verse, .chorus].contains(s.section), sectionBeats > 32, phraseIdx % 4 == 3 { variant = -1 }
         updateLook(s, t: t)
 
         let lookK = Float(min(1, max(0, (t - lookStart) / 6)))      // 6 s for the new look to flow over the ceiling
@@ -304,6 +305,12 @@ public final class ShowEngine {
         }
         var frame = [RGB](repeating: .zero, count: pixels.count)
         let white = RGB(1, 1, 1)
+        var holdOn = false
+        if manual.strobeHold {
+            let idx = Int(t * min(director.maxFlashHz, 2 + 8 * Double(settings.strobe)))
+            holdOn = idx != lastHoldFlash                     // one frame per flash, like the auto strobe (whole ceiling)
+            lastHoldFlash = idx
+        }
         for p0 in pixels {
             var p = p0, cp = c
             if p.strips > 1, desync != 0 {
@@ -336,13 +343,7 @@ public final class ShowEngine {
                 let run = hsv(frac(Double(p.h) * 0.5 + Double(lnI) / 3 + absBeats / 2), 1, 0.35)   // rainbow racing between flashes
                 col = fr > 0 && frac(x) < 0.4 ? flash : run
             }
-            if manual.strobeHold {
-                let hz = min(director.maxFlashHz, 2 + 8 * Double(settings.strobe))
-                let idx = Int(t * hz)
-                let on = idx != lastHoldFlash                    // one frame per flash, like the auto strobe
-                lastHoldFlash = idx
-                col = director.strobeAllowed ? (on ? coldWhite : .zero) : dom * (on ? 1 : 0.1)
-            }
+            if manual.strobeHold { col = director.strobeAllowed ? (holdOn ? coldWhite : .zero) : dom * (holdOn ? 1 : 0.1) }
             frame[p.index] = col.clamped(lowerBound: .zero, upperBound: white)
         }
 
@@ -357,9 +358,11 @@ public final class ShowEngine {
         case .drop: 0.35
         }
         budget = bigMoment ? 1 : budget * (1.5 - dark)
+        // The budget holds the light averaged over ~1 s: a short hit on the beat can go full, lasting light can't.
+        func avgOf(_ f: [RGB]) -> Float { f.reduce(Float(0)) { $0 + max($1.x, $1.y, $1.z) } / Float(f.count) }
         func scaleFor(_ f: [RGB]) -> Float {
-            let avg = f.reduce(Float(0)) { $0 + max($1.x, $1.y, $1.z) } / Float(f.count)
-            return avg > budget ? budget / avg : 1
+            let a = avgOf(f), held = max(lightAvg, a * 0.25)
+            return bigMoment ? 1 : min(held > budget ? budget / held : 1, a > 0 ? 3 * budget / a : 1)
         }
         let raw = scaleFor(frame)
         // Never nothing while music plays: when the scene stays near black, a few segments pulse on the beat.
@@ -376,6 +379,7 @@ public final class ShowEngine {
         // used to the dark see it all), the light gathers into a few slow-moving patches and the rest goes black.
         let gather = bigMoment ? 0 : Float(min(1, max(0, (wide - 0.75) / 0.5)))
         let scale = scaleFor(frame)
+        lightAvg += (avgOf(frame) - lightAvg) * Float(min(1, dt / 0.8))
 
         // Per-60-fps-frame fade of what was lit: trails behind moving shapes (frame-rate independent)
         var decay: Float = switch s.section {
@@ -383,7 +387,7 @@ public final class ShowEngine {
         case .intro, .breakdown: 0.94
         case .verse, .chorus: 0.9
         case .buildup: 0.85
-        case .drop: 0.88
+        case .drop: 0.8           // punchy: hits, then black
         }
         if rate > 0 || manual.strobeHold || mega { decay = 0 }                                  // a flash leaves no glow
         let fadeOut = pow(decay, Float(max(dt, 1.0 / 120) * 60))
@@ -401,7 +405,7 @@ public final class ShowEngine {
         }
         if manual.blackout { out = .init(repeating: .zero, count: pixels.count); buf = out }
         let share = Float(out.filter { max($0.x, $0.y, $0.z) > 0.03 }.count) / Float(out.count)
-        wide = share > 0.55 && !bigMoment ? wide + dt : max(0, wide - dt / 2)
+        wide = share > 0.55 && !bigMoment ? wide + dt : max(0, wide - 3 * dt)   // only light that never lets go counts
 
         // DMX extras
         info.intensity = director.intensity
@@ -481,7 +485,7 @@ public final class ShowEngine {
         case .verse: [.comet, .ripple, .wave, .segments, .snake, .rain, .bounce, .checker, .eq]
         case .chorus: [.wave2, .chase, .mirrorBeam, .segments2, .converge, .pingpong, .spiral, .wipe, .stack, .trio, .eq]
         case .buildup: [.rise, .scanner, .ladder, .squeeze, .closing]
-        case .drop: [.sweep, .mirror, .ring, .chaseDrop, .heartbeat, .blocks, .snakeFast, .shock, .rainFast, .trioSpin]
+        case .drop: [.slam, .sweep, .burst, .zipper, .roll, .chase8, .snakeFast, .shock, .rainFast, .blocks]
         }
     }
 
@@ -743,23 +747,35 @@ public final class ShowEngine {
             if c.sinceSection < 0.35 { let e = dropEntry(c, p); return (e, e, e) }
             let ph = phraseHit(c)
             if ph > 0.05 { let h = c.acc * ph; return (h, h, h) }
+            // Drop = hits on the beat over the whole length of the strips, black in between (no glow that never ends)
             let fx = white * sparkle * 0.5 + c.acc * c.crash * 0.6
+            let punch = Float(exp(-Double(c.phase) * c.period / 0.12))
+            let even = c.beatIdx % 2 == 0
             switch anim {
-            case .mirror:     // bars opening from the middle on each beat
-                return (c.dom * grid(c, p, .mirror), c.acc * grid(c, p, .beam, speed: 2) * 0.4, fx)
-            case .ring:       // a ring on each beat + a turning accent beam
-                return (c.dom * grid(c, p, .ripple), c.acc * grid(c, p, .beam, speed: 2) * 0.5, fx)
-            case .chaseDrop:  // strips answer each other: one in colour on the beat, the others low in the accent
-                return (c.dom * grid(c, p, .chase) + c.acc * 0.08, .zero, fx)
-            case .heartbeat:  // lub-dub from the middle of the ceiling
-                let f = c.phase
-                let env = exp(-f * 10) + (f > 0.2 ? 0.7 * exp(-(f - 0.2) * 10) : 0)
-                let r = abs(p.h - 0.5) * 2
-                let core = max(0, 1 - r / (0.3 + 0.4 * env))           // swells out from the middle with each beat
-                return (c.dom * env * core, c.acc * env * core * r * 0.5, fx)
+            case .slam:       // the 1 of every bar hits all strips, the other beats one strip each, colours alternating
+                let mine = c.barBeat == 0 || ln == c.beatIdx % 3
+                return ((even ? c.dom : c.acc) * punch * (mine ? 1 : 0), .zero, fx)
+            case .burst:      // from the middle to both ends on every beat, bright front
+                let d = abs(p.h - 0.5) * 2, front = min(1, c.phase * 1.4)
+                let k: Float = d <= front ? exp(-(front - d) * 5) * (1 - 0.6 * c.phase) : 0
+                return (lerp(c.acc, c.dom, d) * k, .zero, fx)
+            case .zipper:     // each beat zips one end to the other in a quarter beat, then the strip fades
+                let z = min(1, c.phase * 4), x = ln % 2 == 0 ? p.h : 1 - p.h
+                let k: Float = x <= z ? exp(-max(0, c.phase - 0.25) * 5) : 0
+                return (pal(c, c.beatIdx + ln) * k, .zero, fx)
+            case .roll:       // beats 1-3 hit everything, beat 4 rolls over the strips in triplets
+                if c.barBeat == 3 {
+                    let i = Int(c.phase * 3), f = c.phase * 3 - Float(i)
+                    return (pal(c, i) * (ln == i ? exp(-f * 3) : 0), .zero, fx)
+                }
+                return ((even ? c.dom : c.acc) * punch, .zero, fx)
+            case .chase8:     // every 8th note a different strip, full length
+                let e8 = c.beatIdx * 2 + (c.phase < 0.5 ? 0 : 1)
+                let f = c.phase < 0.5 ? c.phase * 2 : c.phase * 2 - 1
+                return (pal(c, e8 / 3) * (ln == e8 % 3 ? exp(-f * 3) : 0), .zero, fx)
             case .blocks:     // two-colour blocks swapping hard on the beat
                 let b = Int(p.h * 5) + ln + c.beatIdx
-                let k = sin(.pi * frac(Double(p.h * 5))) * (0.4 + 0.6 * c.pulse)
+                let k = sin(.pi * frac(Double(p.h * 5))) * (0.2 + 0.8 * punch)
                 return ((b % 2 == 0 ? c.dom : c.acc) * k, .zero, fx)
             case .snakeFast:  // a snake round the whole cable every bar
                 let (k, behind) = snake(c, p, beatsPerLap: 4)
@@ -770,12 +786,11 @@ public final class ShowEngine {
                 return (pal(c, c.beatIdx) * k, .zero, fx)
             case .rainFast:
                 return (pal(c, ln + c.beatIdx) * rain(c, p, perBeat: 2), .zero, fx)
-            case .trioSpin:   // one colour per strip, turning on every beat
-                let m = mask(c, p, step: c.beatIdx, coverage: 0.6)
-                return (pal(c, ln + c.beatIdx) * m * (0.35 + 0.65 * c.pulse), .zero, fx)
-            default:          // a bar sweeping the ceiling on each beat, whole strips glow on the downbeat
-                let b = grid(c, p, .scanner, speed: 4)
-                return (c.dom * b, c.acc * (c.barBeat == 0 ? c.pulse * 0.5 : 0), fx)
+            default:          // a bar crossing the whole strip on each beat, back the other way on the next
+                let x = even ? c.phase : 1 - c.phase
+                let behind = even ? x - p.h : p.h - x
+                let k: Float = behind >= -0.02 ? exp(-max(0, behind) * 8) : 0
+                return (c.dom * k, c.acc * k * punch * 0.5, fx)
             }
         }
     }
@@ -883,7 +898,7 @@ enum Anim {
     case comet, ripple, wave, segments, snake, rain, bounce, checker, eq
     case wave2, chase, mirrorBeam, segments2, converge, pingpong, spiral, wipe, stack, trio
     case rise, scanner, ladder, squeeze, closing
-    case sweep, mirror, ring, chaseDrop, heartbeat, blocks, snakeFast, shock, rainFast, trioSpin
+    case slam, sweep, burst, zipper, roll, chase8, blocks, snakeFast, shock, rainFast
 }
 
 func frac(_ x: Double) -> Float { Float(x - floor(x)) }
