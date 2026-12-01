@@ -6,185 +6,175 @@ import SwiftUI
 struct WLEDShowApp: App {
     @StateObject private var c = ShowController()
     init() { NSApplication.shared.setActivationPolicy(.regular) }   // needed when launched via `swift run`
+
     var body: some Scene {
-        WindowGroup("wLED Music Show") {
-            ContentView().environmentObject(c).frame(minWidth: 820, minHeight: 560)
+        WindowGroup("wLED Music Show", id: "main") {
+            MainView().environmentObject(c).frame(minWidth: 960, minHeight: 640)
+        }
+        MenuBarExtra {
+            MenuBarContent().environmentObject(c)
+        } label: {
+            Image(systemName: c.running ? "light.beacon.max.fill" : "light.beacon.min")
         }
     }
 }
 
-struct AppItem: Identifiable, Hashable { let id: String; let name: String }
+struct MainView: View {
+    @EnvironmentObject var c: ShowController
 
-@MainActor
-final class ShowController: ObservableObject {
-    @Published var apps: [AppItem] = []
-    @AppStorage("source") var source = ""                 // "" = whole system
-    @AppStorage("host") var host = ""
-    @AppStorage("ledCount") var ledCount = 60
-    @AppStorage("brightness") var brightness = 0.8 { didSet { applySettings() } }
-    @AppStorage("strobe") var strobe = true { didSet { applySettings() } }
-    @AppStorage("latencyMs") var latencyMs = 60.0 { didSet { applySettings() } }
-    @Published var wledName = ""
-    @Published var running = false
-    @Published var status = ""
-    @Published var music = MusicState()
-    @Published var preview: [UInt8] = []
-
-    private let pipeline = ShowPipeline()
-
-    init() {
-        pipeline.onUpdate = { [weak self] st, rgb in self?.music = st; self?.preview = rgb }
-        pipeline.onStop = { [weak self] e in self?.running = false; self?.status = e.localizedDescription }
-        applySettings()
-        Task { await refreshApps() }
-    }
-
-    func applySettings() { pipeline.set(brightness: brightness, strobe: strobe, latencyMs: latencyMs) }
-
-    func refreshApps() async {
-        do {
-            apps = try await AudioCapture.runningApps().map { AppItem(id: $0.bundleIdentifier, name: $0.applicationName) }
-        } catch {
-            status = "Autorise « Enregistrement de l'écran et audio » dans Réglages Système › Confidentialité. (\(error.localizedDescription))"
+    var body: some View {
+        TabView {
+            ShowTab().tabItem { Label("Show", systemImage: "sparkles") }
+            DevicesView(discovery: c.discovery).tabItem { Label("Appareils", systemImage: "lightbulb.led") }
+            Room3DView(positions: c.layout.positions, colors: c.colors)
+                .tabItem { Label("Salle 3D", systemImage: "cube.transparent") }
+            AnalysisTab().tabItem { Label("Analyse", systemImage: "waveform.path.ecg") }
+            ControlsView().tabItem { Label("Contrôles", systemImage: "slider.horizontal.3") }
         }
-    }
-
-    func connect() async {
-        host = host.trimmingCharacters(in: .whitespaces)
-        do {
-            let info = try await WLEDInfo.fetch(host: host)
-            wledName = info.name
-            ledCount = info.leds.count
-            status = "Connecté à \(info.name) — \(info.leds.count) LEDs"
-        } catch {
-            wledName = ""
-            status = "WLED injoignable : \(error.localizedDescription)"
-        }
-        pipeline.configure(host: wledName.isEmpty ? nil : host, ledCount: ledCount)
-    }
-
-    func toggle() async {
-        if running {
-            await pipeline.stop()
-            running = false
-            status = "Show arrêté"
-            return
-        }
-        pipeline.configure(host: wledName.isEmpty ? nil : host, ledCount: ledCount)
-        do {
-            try await pipeline.start(bundleID: source.isEmpty ? nil : source)
-            running = true
-            status = wledName.isEmpty ? "Show en cours (aperçu seulement, WLED non connecté)" : "Show en cours sur \(wledName)"
-        } catch {
-            status = "Capture audio impossible : \(error.localizedDescription)"
-        }
+        .sheet(isPresented: $c.showOnboarding) { OnboardingView().environmentObject(c) }
     }
 }
 
-struct ContentView: View {
+// MARK: - Show tab
+
+struct ShowTab: View {
     @EnvironmentObject var c: ShowController
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             Form {
-                Section("Source audio") {
+                SwiftUI.Section("Source audio") {
                     Picker("Écouter", selection: $c.source) {
                         Text("Tout le système").tag("")
-                        ForEach(c.apps) { Text($0.name).tag($0.id) }
+                        Text("Fichier audio (analysé à l'avance)").tag("file")
+                        Divider()
+                        ForEach(c.apps) { a in Text(a.playing ? "♪ \(a.name)" : a.name).tag(a.id) }
                     }
-                    Button("Rafraîchir les apps") { Task { await c.refreshApps() } }
+                    if c.source == "file" {
+                        Button(c.track == nil ? "Choisir un fichier…" : "Changer de fichier…") { c.chooseFile() }
+                        if let p = c.loading { ProgressView(value: p) }
+                        if let t = c.track {
+                            Text("\(t.title)\(t.artist.isEmpty ? "" : " — \(t.artist)")").bold()
+                            if let pal = t.palette { HStack { ForEach(pal.indices, id: \.self) { Circle().fill(pal[$0].color).frame(width: 14) } } }
+                        }
+                    } else {
+                        Button("Rafraîchir la liste") { c.refreshApps() }
+                    }
                 }
-                Section("WLED") {
-                    TextField("IP ou nom (ex. 192.168.1.50)", text: $c.host)
-                        .onSubmit { Task { await c.connect() } }
-                    Button("Connecter") { Task { await c.connect() } }
-                    Stepper("LEDs : \(c.ledCount)", value: $c.ledCount, in: 1...4000)
-                }
-                Section("Show") {
+                SwiftUI.Section("Rendu") {
+                    Picker("Intensité", selection: $c.profile) { ForEach(Profile.allCases) { Text($0.rawValue).tag($0) } }
                     Slider(value: $c.brightness, in: 0.05...1) { Text("Luminosité") }
-                    Toggle("Stroboscope / flashs blancs", isOn: $c.strobe)
-                    Text("⚠︎ Désactive si une personne présente est photosensible.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Slider(value: $c.latencyMs, in: 0...300, step: 5) { Text("Avance \(Int(c.latencyMs)) ms") }
+                    Slider(value: $c.gamma, in: 1...3, step: 0.1) { Text("Gamma \(c.gamma, specifier: "%.1f")") }
+                    Toggle("Blackout juste avant le drop", isOn: $c.blackoutBeforeDrop)
+                }
+                SwiftUI.Section("Synchronisation") {
+                    Slider(value: $c.latencyMs, in: -400...400, step: 5) { Text("Avance \(Int(c.latencyMs)) ms") }
+                    Text("Négatif = retarder les lumières (enceintes Bluetooth).").font(.caption).foregroundStyle(.secondary)
+                    Button(c.calibrating ? "Calibration… (écoute les clics)" : "Calibrer automatiquement (micro)") { Task { await c.calibrate() } }
+                        .disabled(c.calibrating)
                 }
                 Button(c.running ? "■  Arrêter le show" : "▶  Lancer le show") { Task { await c.toggle() } }
                     .buttonStyle(.borderedProminent).controlSize(.large)
                     .tint(c.running ? .red : .accentColor)
+                    .keyboardShortcut(.space, modifiers: [])
                 if !c.status.isEmpty { Text(c.status).font(.callout).foregroundStyle(.secondary) }
             }
             .formStyle(.grouped)
-            .frame(width: 330)
+            .frame(width: 340)
 
-            Dashboard(m: c.music, preview: c.preview, running: c.running)
-                .padding(20)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.black)
+            VStack(spacing: 0) {
+                Dashboard().padding(20)
+                Desk().padding([.horizontal, .bottom], 20)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.black)
         }
     }
 }
 
 struct Dashboard: View {
-    let m: MusicState
-    let preview: [UInt8]
-    let running: Bool
-
-    var sectionColor: Color {
-        switch m.section {
-        case .drop: .red
-        case .buildup: .orange
-        case .chorus: .pink
-        case .verse: .cyan
-        case .breakdown, .intro: .purple
-        case .silence: .gray
-        }
-    }
+    @EnvironmentObject var c: ShowController
+    var m: MusicState { c.music }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text(running ? m.section.rawValue.uppercased() : "EN ATTENTE")
-                    .font(.system(size: 54, weight: .black, design: .rounded))
-                    .foregroundStyle(running ? sectionColor : .gray)
+                VStack(alignment: .leading) {
+                    Text(c.running ? m.section.rawValue.uppercased() : "EN ATTENTE")
+                        .font(.system(size: 54, weight: .black, design: .rounded))
+                        .foregroundStyle(c.running ? m.section.color : .gray)
+                    if m.section == .buildup, m.dropETA.isFinite {
+                        Text("Drop dans ~\(Int(m.dropETA.rounded())) temps").font(.title3.bold()).foregroundStyle(.orange)
+                    }
+                }
                 Spacer()
                 VStack(alignment: .trailing) {
-                    Text(m.bpm > 0 ? "\(Int(m.bpm.rounded()))" : "—")
-                        .font(.system(size: 54, weight: .bold, design: .monospaced))
-                    Text("BPM").font(.caption).foregroundStyle(.secondary)
+                    Text(m.bpm > 0 ? "\(Int(m.bpm.rounded()))" : "—").font(.system(size: 54, weight: .bold, design: .monospaced))
+                    Text("BPM · \(m.tempoSource)").font(.caption).foregroundStyle(.secondary)
                 }
             }
             HStack(spacing: 10) {
                 ForEach(0..<4, id: \.self) { i in
-                    Circle().fill(i == m.beatInBar && m.bpm > 0 ? (i == 0 ? Color.white : sectionColor) : Color.white.opacity(0.12))
-                        .frame(width: 22, height: 22)
+                    Circle().fill(i == m.beatInBar && m.bpm > 0 ? (i == 0 ? Color.white : m.section.color) : Color.white.opacity(0.12))
+                        .frame(width: 20, height: 20)
+                }
+                Spacer()
+                if let t = c.playerTime, let d = c.playerDuration {
+                    Text("\(Self.time(t)) / \(Self.time(d))").monospacedDigit().foregroundStyle(.secondary)
                 }
             }
-            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 6) {
+            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 4) {
                 GridRow { Label("Style", systemImage: "music.note.list"); Text(m.style).bold() }
                 GridRow { Label("Ambiance", systemImage: "theatermasks"); Text(m.mood.rawValue).bold() }
                 GridRow { Label("Tonalité", systemImage: "pianokeys"); Text(m.key).bold() }
+                GridRow { Label("Volume perçu", systemImage: "speaker.wave.3"); Text("\(m.loudness, specifier: "%.0f") LUFS").bold() }
             }
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 Meter(name: "Puissance", v: m.level, color: .white)
                 Meter(name: "Basses", v: m.bass, color: .red)
                 Meter(name: "Médiums", v: m.mid, color: .green)
                 Meter(name: "Aigus", v: m.high, color: .cyan)
+                Meter(name: "Voix", v: m.vocals, color: .yellow)
             }
-            Text("Aperçu LEDs").font(.caption).foregroundStyle(.secondary)
-            Canvas { ctx, size in
-                let n = preview.count / 3
-                guard n > 0 else { return }
-                let w = size.width / CGFloat(n)
-                for i in 0..<n {
-                    let col = Color(red: Double(preview[3 * i]) / 255, green: Double(preview[3 * i + 1]) / 255,
-                                    blue: Double(preview[3 * i + 2]) / 255)
-                    ctx.fill(Path(CGRect(x: CGFloat(i) * w, y: 0, width: max(1, w - 0.5), height: size.height)), with: .color(col))
-                }
-            }
-            .frame(height: 34)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            Spacer()
+            ZonePreviews()
+            Spacer(minLength: 0)
         }
         .foregroundStyle(.white)
+    }
+
+    static func time(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
+}
+
+struct ZonePreviews: View {
+    @EnvironmentObject var c: ShowController
+
+    var body: some View {
+        let layout = c.layout
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(layout.zones.enumerated()), id: \.element.id) { i, z in
+                Text(z.name).font(.caption2).foregroundStyle(.secondary)
+                LEDStrip(colors: i < layout.ranges.count && c.colors.count == layout.positions.count ? Array(c.colors[layout.ranges[i]]) : [])
+                    .frame(height: 14)
+            }
+        }
+    }
+}
+
+struct LEDStrip: View {
+    let colors: [RGB]
+    var body: some View {
+        Canvas { ctx, size in
+            guard !colors.isEmpty else { return }
+            let step = max(1, colors.count / 600)
+            let n = colors.count / step
+            let w = size.width / CGFloat(n)
+            for i in 0..<n {
+                ctx.fill(Path(CGRect(x: CGFloat(i) * w, y: 0, width: max(1, w - 0.5), height: size.height)),
+                         with: .color(colors[i * step].color))
+            }
+        }
+        .background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 }
 
@@ -201,7 +191,114 @@ struct Meter: View {
                     Capsule().fill(color).frame(width: g.size.width * CGFloat(min(1, max(0, v))))
                 }
             }
-            .frame(height: 8)
+            .frame(height: 7)
+        }
+    }
+}
+
+/// Live lighting desk: tap, drop, blackout, strobe, freeze, palette. ⌃⌥ + letter works everywhere.
+struct Desk: View {
+    @EnvironmentObject var c: ShowController
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 8) {
+            ForEach(ShowAction.allCases) { a in
+                Button { c.perform(a) } label: {
+                    VStack(spacing: 2) {
+                        Text(a.label).bold()
+                        Text("⌃⌥\(a.key)").font(.caption2).opacity(0.6)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                }
+                .buttonStyle(.bordered)
+                .tint(c.isOn(a) ? .orange : a == .drop ? .red : .gray)
+                .keyboardShortcut(KeyEquivalent(Character(a.key.lowercased())), modifiers: [.control, .option])
+            }
+        }
+    }
+}
+
+// MARK: - Analysis tab
+
+struct AnalysisTab: View {
+    @EnvironmentObject var c: ShowController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            AnalysisChart(history: c.history).frame(minHeight: 280)
+            Form {
+                Toggle("Enregistrer les sessions (beats, sections, retours) pour régler l'analyse", isOn: $c.recordSessions)
+                HStack {
+                    Text("Sensibilité aux drops : \(c.dropBias < 1 ? "plus sensible" : c.dropBias > 1 ? "plus stricte" : "standard") (×\(c.dropBias, specifier: "%.2f"))")
+                    Spacer()
+                    Button("Réinitialiser") { c.resetDropBias() }
+                }
+                Text("« DROP ! » quand un drop est raté et « Pas un drop » quand il est détecté à tort : l'app ajuste ses seuils.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Ouvrir le dossier des sessions") {
+                    let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                        .appendingPathComponent("wLED Music Show/Sessions", isDirectory: true)
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(dir)
+                }
+            }
+            .formStyle(.grouped)
+        }
+        .padding()
+    }
+}
+
+// MARK: - Menu bar
+
+struct MenuBarContent: View {
+    @EnvironmentObject var c: ShowController
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Text(c.running ? "\(c.music.section.rawValue) · \(Int(c.music.bpm.rounded())) BPM" : "Show arrêté")
+        Button(c.running ? "Arrêter le show" : "Lancer le show") { Task { await c.toggle() } }
+        Divider()
+        ForEach([ShowAction.drop, .blackout, .strobe, .tap]) { a in Button(a.label) { c.perform(a) } }
+        Divider()
+        Button("Ouvrir la fenêtre") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
+        Button("Quitter") { NSApp.terminate(nil) }
+    }
+}
+
+// MARK: - Onboarding
+
+struct OnboardingView: View {
+    @EnvironmentObject var c: ShowController
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Bienvenue dans wLED Music Show").font(.title.bold())
+            step("waveform", "Audio du Mac",
+                 "Au premier lancement du show, macOS demande l'autorisation d'enregistrer l'audio. Elle ne concerne que le son (pas l'écran) et n'est demandée qu'une fois.",
+                 "Privacy_AudioCapture")
+            step("network", "Réseau local", "Nécessaire pour trouver et piloter tes WLED. Accepte la demande quand elle apparaît.", "Privacy_LocalNetwork")
+            step("mic", "Micro (optionnel)", "Uniquement pour la calibration automatique de la latence.", "Privacy_Microphone")
+            HStack {
+                Spacer()
+                Button("C'est parti") { c.onboarded = true; dismiss() }.buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(28)
+        .frame(width: 520)
+    }
+
+    private func step(_ icon: String, _ title: String, _ text: String, _ pane: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon).font(.title2).frame(width: 30)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).bold()
+                Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Ouvrir les réglages") {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
+                }
+                .buttonStyle(.link)
+            }
         }
     }
 }

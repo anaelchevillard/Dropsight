@@ -1,18 +1,62 @@
 #!/bin/sh
-# Builds "build/wLED Music Show.app" (ad-hoc signed).
+# Builds "build/wLED Music Show.app".
+# Signing: SIGN_IDENTITY (e.g. "Developer ID Application: …") if set, + notarization when NOTARY_PROFILE is set.
+# Otherwise a stable self-signed identity kept in .signing/ — macOS then remembers the audio
+# permission across rebuilds (an ad-hoc signature changes at every build, so TCC asks again).
 set -eu
 cd "$(dirname "$0")"
-swift build -c release
-# Signed in a temp dir: iCloud-synced folders add Finder xattrs that codesign rejects.
+ROOT="$(pwd)"
+NAME="wLED Music Show"
+DEV_CN="wLED Music Show Dev"
+KC="$ROOT/.signing/dev.keychain-db"
+KC_PW="wledshow-dev"   # protects only this local throwaway keychain
+
+make_dev_identity() {
+  mkdir -p .signing
+  T="$(mktemp -d)"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$DEV_CN" \
+    -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=critical,codeSigning" \
+    -keyout "$T/key.pem" -out "$T/cert.pem" 2>/dev/null
+  LEGACY=""
+  case "$(openssl version)" in OpenSSL\ [3-9]*) LEGACY="-legacy" ;; esac
+  openssl pkcs12 -export $LEGACY -inkey "$T/key.pem" -in "$T/cert.pem" -out "$T/id.p12" -passout pass:wledshow
+  security create-keychain -p "$KC_PW" "$KC"
+  security set-keychain-settings "$KC"          # no auto-lock
+  security unlock-keychain -p "$KC_PW" "$KC"
+  security import "$T/id.p12" -k "$KC" -P wledshow -T /usr/bin/codesign >/dev/null
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PW" "$KC" >/dev/null
+  rm -rf "$T"
+  echo "Identité de signature locale créée dans .signing/"
+}
+
+swift build -c release --product WLEDShow
+# Assembled and signed in a temp dir: iCloud-synced folders add Finder xattrs that codesign rejects.
 TMP="$(mktemp -d)"
-APP="$TMP/wLED Music Show.app"
+APP="$TMP/$NAME.app"
 mkdir -p "$APP/Contents/MacOS"
 cp "$(swift build -c release --show-bin-path)/WLEDShow" "$APP/Contents/MacOS/"
 cp Info.plist "$APP/Contents/"
 xattr -cr "$APP"
-codesign --force --sign - "$APP"
+
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+  codesign --force --sign "$SIGN_IDENTITY" --entitlements WLEDShow.entitlements --options runtime --timestamp "$APP"
+else
+  [ -f "$KC" ] || make_dev_identity
+  security unlock-keychain -p "$KC_PW" "$KC"
+  if ! codesign --force --keychain "$KC" --sign "$DEV_CN" --entitlements WLEDShow.entitlements --options runtime "$APP"; then
+    echo "⚠️  Signature locale impossible : signature ad-hoc (macOS redemandera l'autorisation audio après chaque build)." >&2
+    codesign --force --sign - --entitlements WLEDShow.entitlements "$APP"
+  fi
+fi
+
+if [ -n "${SIGN_IDENTITY:-}" ] && [ -n "${NOTARY_PROFILE:-}" ]; then
+  ditto -c -k --keepParent "$APP" "$TMP/app.zip"
+  xcrun notarytool submit "$TMP/app.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$APP"
+fi
+
 mkdir -p build
-rm -rf "build/wLED Music Show.app"
-ditto "$APP" "build/wLED Music Show.app"
+rm -rf "build/$NAME.app"
+ditto "$APP" "build/$NAME.app"
 rm -rf "$TMP"
-codesign --verify "build/wLED Music Show.app" && echo "OK -> build/wLED Music Show.app"
+codesign --verify "build/$NAME.app" && echo "OK -> build/$NAME.app"

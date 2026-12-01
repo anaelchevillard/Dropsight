@@ -40,9 +40,51 @@ final class ShowCoreTests: XCTestCase {
     }
 
     func testRenderSize() {
-        let e = ShowEngine(ledCount: 150)
+        var z = Zone(); z.ledCount = 150
+        var w = Zone(); w.ledCount = 20; w.rgbw = true; w.offset = 150
+        let e = ShowEngine(zones: [z, w])
         var s = MusicState(); s.section = .drop; s.bpm = 128; s.period = 60 / 128
-        XCTAssertEqual(e.render(s, at: 0.1).count, 450)
+        for sec in Section.allCases {
+            s.section = sec
+            let c = e.render(s, at: 0.5)
+            XCTAssertEqual(c.count, 170)
+            XCTAssertTrue(c.allSatisfy { $0.x.isFinite && $0.x >= 0 && $0.x <= 1 }, "\(sec)")
+        }
+        let c = e.render(s, at: 0.6)
+        XCTAssertEqual(e.bytes(zone: 0, from: c).count, 450)
+        XCTAssertEqual(e.bytes(zone: 1, from: c).count, 80)
+    }
+
+    func testTimelineAnticipatesDrop() {
+        let s = synth(bpm: 128, seconds: 24) { $0 < 14 ? 0.1 : 0.9 }
+        let tl = Timeline.analyze(samples: s, sampleRate: 48000)
+        let first = tl.states.first { $0.section == .drop }
+        XCTAssertNotNil(first)
+        XCTAssertEqual(first?.sectionStart ?? 0, 14, accuracy: 0.6)
+    }
+
+    func testProtocols() {
+        let art = ArtNet.dmx(universe: 3, sequence: 1, data: [1, 2, 3])
+        XCTAssertEqual(art.count, 18 + 4)
+        XCTAssertEqual(Array(art[14..<16]), [3, 0])
+        let sacn = SACN.dmx(universe: 1, sequence: 0, data: [9], cid: UUID())
+        XCTAssertEqual(sacn.count, 638)
+        XCTAssertEqual(sacn[126], 9)
+        XCTAssertEqual(WLEDAudioSync.packet(MusicState(), counter: 1, peak: false).count, 44)
+        var osc = Data("/show/bpm".utf8) + [0, 0, 0]
+        osc += Data(",f".utf8) + [0, 0]
+        osc += withUnsafeBytes(of: Float(128).bitPattern.bigEndian) { Data($0) }
+        XCTAssertEqual(OSC.parse(osc)?.address, "/show/bpm")
+        XCTAssertEqual(OSC.parse(osc)?.args, [128])
+        XCTAssertEqual(DDP.packets([1, 2, 3, 4], sequence: 1, rgbw: true, pixelOffset: 10)[0][7], 40)
+    }
+
+    func testBeatEval() {
+        XCTAssertEqual(BeatEval.fMeasure(estimated: [1, 2, 3], reference: [1.02, 2.5, 3]), 2.0 / 3, accuracy: 1e-9)
+        let r = BeatEval.track(samples: synth(bpm: 120, seconds: 15) { _ in 0.8 }, sampleRate: 48000)
+        let ref = stride(from: 0.0, to: 15, by: 0.5).map { $0 }
+        let late = r.beats.filter { $0 > 6 }
+        XCTAssertGreaterThan(BeatEval.fMeasure(estimated: late, reference: ref.filter { $0 > 6 }, tolerance: 0.07), 0.8)
     }
 
     func testDDPSplitsPackets() {

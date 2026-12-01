@@ -1,6 +1,6 @@
 # wLED Music Show
 
-App macOS qui écoute l'audio du Mac (tout le système ou une seule app : Spotify, Music, navigateur…), analyse la musique en temps réel et pilote un contrôleur [WLED](https://kno.wled.ge) comme un vrai show de concert.
+App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au choix, ou un fichier analysé à l'avance), l'analyse en temps réel et transforme la pièce en show de concert sur des contrôleurs [WLED](https://kno.wled.ge) et des projecteurs DMX.
 
 ## Lancer
 
@@ -8,34 +8,65 @@ App macOS qui écoute l'audio du Mac (tout le système ou une seule app : Spotif
 ./build-app.sh && open "build/wLED Music Show.app"
 ```
 
-Ou, pour développer : `swift run WLEDShow`, et `swift test` pour les tests.
+- **Autorisations** : seulement « Enregistrement audio » (plus d'enregistrement d'écran), « Réseau local », et le micro pour la calibration. Le script signe l'app avec un certificat local stable (`.signing/`, ignoré par git) : macOS garde les autorisations d'une compilation à l'autre.
+- **Distribution** : `SIGN_IDENTITY="Developer ID Application: …" NOTARY_PROFILE=… ./build-app.sh` signe avec un Developer ID et notarise.
+- **Tests** : `swift test`. Évaluation sur de vrais morceaux annotés (Harmonix Set, GTZAN…) : `swift run -c release ShowEval <dossier>`, avec un fichier `<nom>.beats` à côté de chaque audio (format `temps [position dans la mesure]`).
 
-Au premier lancement, autorise **Enregistrement de l'écran et audio système** (Réglages Système › Confidentialité). ScreenCaptureKit en a besoin pour capturer l'audio. Ensuite, autorise **Réseau local**. Les deux nécessitent macOS 14 ou plus.
+## Fonctionnalités
 
-1. Choisis la source audio : tout le système ou une app.
-2. Entre l'IP du WLED, puis **Connecter**. Le nombre de LEDs est lu via `/json/info`.
-3. **Lancer le show**. Les couleurs partent en DDP (UDP 4048), et WLED passe tout seul en mode temps réel.
+**Sources audio**
+- Capture Core Audio (process taps) : tout le système ou une app. Les processus auxiliaires sont regroupés sous leur app (Chrome Helper → Chrome).
+- **Fichier audio analysé à l'avance** : deux passes, drops calés sur le temps exact, compte à rebours exact avant chaque drop, palette tirée de la pochette, titre et artiste.
 
-Sans WLED, l'aperçu des LEDs s'affiche quand même dans l'app.
+**Analyse** ([Analyzer.swift](Sources/ShowCore/Analyzer.swift))
+- Séparation percussions/harmonie (HPSS) → kick, snare, hi-hat, accents, crash.
+- Tempo : autocorrélation + recalage de phase par peigne (fonctionne sans kick) + correction d'octave par le snare.
+- Le 1er temps de la mesure est déduit des changements d'accords, des crashs et du snare sur 2 et 4.
+- Phrases de 16 temps, prédiction du drop, détection du « stop » avant le drop, drop détecté à la trame près.
+- Sections : Intro / Couplet / Refrain (y compris par répétition harmonique) / Montée (risers, roulements de snare, basses coupées) / Drop / Break.
+- Tonalité (FFT 8192, pics spectraux), ambiance (mode × brillance × intensité), style estimé, volume perçu en LUFS, voix (SoundAnalysis).
+- Seuils de drop ajustés par tes retours (« DROP ! » / « Pas un drop »).
 
-## Analyse (`Sources/ShowCore/Analyzer.swift`)
+**Effets** ([ShowEngine.swift](Sources/ShowCore/ShowEngine.swift))
+- Zones placées dans la pièce : les ondes de choc partent du centre de la salle.
+- Rôles par zone : Tout, Ambiance, Accents, Strobe/FX, Spectre (y compris matrices 2D).
+- Deux variantes par section qui alternent à chaque phrase, et fondus entre scènes (coupure franche au drop).
+- Effets :
+  - « pompe » façon sidechain sur le kick ;
+  - blackout avant le drop ;
+  - décompte de la montée, mesure par mesure ;
+  - comètes ;
+  - aurore ;
+  - éclairs à contretemps.
+- Instruments : basses → centre, snare → bords, hi-hats → étincelles, voix → teinte selon la note, crash → flash.
+- Directeur de show :
+  - profils Doux, Club, Festival, Sécurité photosensible ;
+  - fréquence de flash plafonnée ;
+  - repos forcé après trop de strobe.
+- Couleurs interpolées en OKLCH, gamma, tramage temporel, RGBW.
 
-| Quoi | Comment |
+**Sorties**
+- WLED en DDP, avec plusieurs appareils, plusieurs zones par appareil et le RGBW.
+- Art-Net et sACN pour le DMX : couleurs, dimmer, strobe, pan/tilt des lyres, fumée sur les drops.
+- « Audio sync » WLED (UDP 11988) pour que les effets son-réactifs intégrés à WLED suivent l'analyse du Mac.
+
+**Interface**
+- Découverte automatique des WLED (mDNS).
+- Configurations enregistrées (Salon, Soirée…).
+- Salle 3D, timeline d'analyse, barre des menus.
+- Pupitre : tap tempo, drop, blackout, strobe, figer, palette. Raccourcis globaux ⌃⌥ + lettre.
+- MIDI : pads avec apprentissage, horloge MIDI pour se caler sur un logiciel DJ.
+- OSC (port 9000).
+- Calibration automatique de la latence au micro (gère les enceintes Bluetooth).
+- Palette personnalisée, lancement à l'ouverture de session, accueil guidé, enregistrement des sessions.
+
+## Non inclus (et pourquoi)
+
+| Idée | Raison |
 |---|---|
-| Kick / hi-hat | Flux spectral (FFT 2048, Accelerate) sur les basses / aigus, seuil adaptatif |
-| BPM | Autocorrélation de l'enveloppe d'onsets, pondérée autour de 120 BPM, puis lissée |
-| Beat sync | Grille de beats verrouillée en phase sur les kicks ; « 1 » de la mesure = temps le plus appuyé |
-| Sections | Énergie et basses par beat comparées à la moyenne du morceau : Intro, Couplet, Refrain, Montée (énergie ou aigus qui montent), **Drop** (saut brutal énergie + basses), Break, Silence |
-| Tonalité / ambiance | Chroma + profils de Krumhansl (majeur/mineur) × intensité (tempo, densité rythmique) : Euphorique, Sombre/Intense, Chill, Mélancolique → palette de couleurs |
-| Style | Heuristique (BPM, kick « four-on-the-floor », densité des hi-hats) : House/Techno, Trance, DnB, Hip-Hop… C'est une estimation, pas un classifieur entraîné. |
-
-## Visuels (`Sources/ShowCore/ShowEngine.swift`)
-
-- **Break / Intro** : dégradés lents qui respirent sur la mesure, lueur au centre portée par les médiums.
-- **Couplet** : vagues de couleur qui défilent à la mesure, pulse sur le kick, étincelles sur les hi-hats.
-- **Refrain** : blocs de couleur qui tournent à chaque beat, onde de choc depuis le centre sur chaque kick.
-- **Montée** : les LEDs se remplissent des bords vers le centre, le strobe accélère (noires → croches → doubles) et les couleurs blanchissent.
-- **DROP** : flash blanc plein écran, puis couleur par temps, ondes de choc et éclairs stroboscopiques à contretemps.
-- La palette change toutes les 8 mesures.
-
-Réglages : luminosité, stroboscope (désactivable pour les personnes photosensibles), **avance** en ms pour compenser la latence audio et réseau. Augmente-la si les lumières arrivent après le son.
+| ShazamKit (titre du morceau en cours) | Nécessite un compte Apple Developer et l'activation du service sur l'App ID. |
+| « Now Playing » des autres apps | API privée bloquée depuis macOS 15.4. |
+| Modèles madmom / Essentia / allin1 | Licences non commerciales ou AGPL, et Python. Remplacés par l'analyse en deux passes du mode fichier. |
+| Ableton Link | SDK C++ sous GPL. L'horloge MIDI couvre la synchronisation avec les logiciels DJ. |
+| Sparkle (mises à jour auto) | Demande un serveur pour publier les mises à jour et des clés de signature. |
+| Philips Hue / Nanoleaf, texte sur matrice | Hors du cœur WLED/DMX, à ajouter si besoin. |

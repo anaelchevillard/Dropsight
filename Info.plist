@@ -6,11 +6,14 @@
 	<key>CFBundleIdentifier</key><string>com.wledmusicshow.app</string>
 	<key>CFBundleName</key><string>wLED Music Show</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.0</string>
-	<key>CFBundleVersion</key><string>1</string>
-	<key>LSMinimumSystemVersion</key><string>14.0</string>
+	<key>CFBundleShortVersionString</key><string>2.0</string>
+	<key>CFBundleVersion</key><string>2</string>
+	<key>LSMinimumSystemVersion</key><string>14.2</string>
 	<key>NSHighResolutionCapable</key><true/>
-	<key>NSLocalNetworkUsageDescription</key><string>Envoyer les couleurs du show à votre contrôleur WLED.</string>
+	<key>NSAudioCaptureUsageDescription</key><string>Écouter la musique jouée par le Mac pour synchroniser les lumières.</string>
+	<key>NSMicrophoneUsageDescription</key><string>Calibrer automatiquement la latence entre le son et les lumières.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>Trouver vos contrôleurs WLED et leur envoyer les couleurs du show.</string>
+	<key>NSBonjourServices</key><array><string>_wled._tcp</string></array>
 	<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict>
 </plist>

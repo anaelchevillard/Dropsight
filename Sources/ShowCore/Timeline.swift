@@ -1,0 +1,119 @@
+import AVFoundation
+import Foundation
+
+/// Whole-track pre-analysis: two passes (the 2nd starts with tempo, loudness and key already known),
+/// then fixes with hindsight: drops snapped to their exact beat, exact countdown to every drop.
+public struct Timeline {
+    public let hop: Double
+    public private(set) var states: [MusicState]
+
+    public static func analyze(samples: [Float], sampleRate: Double, vocalsAt: (Double) -> Float = { _ in 0 },
+                               progress: (Double) -> Void = { _ in }) -> Timeline {
+        let a = MusicAnalyzer(sampleRate: sampleRate)
+        let hopN = 512
+        stride(from: 0, to: samples.count, by: 8192).forEach { a.process(Array(samples[$0..<min($0 + 8192, samples.count)])) }
+        progress(0.5)
+        a.rewind()
+        var states: [MusicState] = []
+        states.reserveCapacity(samples.count / hopN + 1)
+        var i = 0
+        while i < samples.count {
+            a.vocals = vocalsAt(a.state.time)
+            a.process(Array(samples[i..<min(i + hopN, samples.count)]))
+            states.append(a.state)
+            i += hopN
+            if states.count % 2000 == 0 { progress(0.5 + 0.5 * Double(i) / Double(samples.count)) }
+        }
+        var tl = Timeline(hop: Double(hopN) / sampleRate, states: states)
+        tl.refine()
+        progress(1)
+        return tl
+    }
+
+    /// Hindsight corrections only possible offline.
+    mutating func refine() {
+        guard states.count > 1 else { return }
+        var drops: [Int] = []
+        for i in 1..<states.count where states[i].section == .drop && states[i - 1].section != .drop {
+            // Snap back to the beat where the energy jumped
+            let s = states[i]
+            let t0 = s.sectionStart
+            let j = max(0, min(i, Int(t0 / hop)))
+            for k in j..<i {
+                states[k].section = .drop
+                states[k].sectionStart = t0
+                states[k].sectionStartBeat = s.sectionStartBeat
+            }
+            drops.append(j)
+        }
+        // Exact countdown to the next drop, for every frame of the preceding build-up / break
+        var next = drops.makeIterator(), target = next.next()
+        for i in states.indices {
+            while let d = target, d <= i { target = next.next() }
+            guard let d = target, states[i].section == .buildup || states[i].section == .breakdown else {
+                if states[i].section != .buildup { states[i].dropETA = .infinity }
+                continue
+            }
+            let beats = (states[d].sectionStart - states[i].time) / states[i].period
+            states[i].dropETA = beats <= 64 ? beats : .infinity
+        }
+    }
+
+    public func state(at t: Double) -> MusicState {
+        guard !states.isEmpty else { return MusicState() }
+        return states[min(states.count - 1, max(0, Int(t / hop)))]
+    }
+
+    public var duration: Double { Double(states.count) * hop }
+}
+
+public enum AudioFile {
+    /// Decodes any file AVFoundation reads into mono Float32.
+    public static func mono(url: URL) throws -> (samples: [Float], sampleRate: Double) {
+        let file = try AVAudioFile(forReading: url)
+        let fmt = file.processingFormat
+        guard let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(file.length)) else {
+            throw NSError(domain: "AudioFile", code: 1)
+        }
+        try file.read(into: buf)
+        let n = Int(buf.frameLength), ch = Int(fmt.channelCount)
+        var mono = [Float](repeating: 0, count: n)
+        if let data = buf.floatChannelData {
+            for c in 0..<ch { for i in 0..<n { mono[i] += data[c][i] } }
+            if ch > 1 { for i in 0..<n { mono[i] /= Float(ch) } }
+        }
+        return (mono, fmt.sampleRate)
+    }
+}
+
+/// Beat-tracking evaluation (MIREX-style F-measure with a ±70 ms window).
+public enum BeatEval {
+    public static func fMeasure(estimated: [Double], reference: [Double], tolerance: Double = 0.07) -> Double {
+        guard !estimated.isEmpty, !reference.isEmpty else { return 0 }
+        var used = Set<Int>(), hits = 0
+        for r in reference {
+            if let j = estimated.indices.first(where: { !used.contains($0) && abs(estimated[$0] - r) <= tolerance }) {
+                used.insert(j); hits += 1
+            }
+        }
+        let p = Double(hits) / Double(estimated.count), rc = Double(hits) / Double(reference.count)
+        return p + rc > 0 ? 2 * p * rc / (p + rc) : 0
+    }
+
+    /// Runs the analyzer over a file and returns detected beat and downbeat times.
+    public static func track(samples: [Float], sampleRate: Double) -> (beats: [Double], downbeats: [Double], bpm: Double) {
+        let a = MusicAnalyzer(sampleRate: sampleRate)
+        var beats: [Double] = [], downs: [Double] = []
+        var lastCount = 0, i = 0
+        while i < samples.count {
+            a.process(Array(samples[i..<min(i + 512, samples.count)]))
+            if a.state.beatCount != lastCount, a.state.bpm > 0 {
+                beats.append(a.state.beatTime)
+                if a.state.beatInBar == 0 { downs.append(a.state.beatTime) }
+            }
+            lastCount = a.state.beatCount
+            i += 512
+        }
+        return (beats, downs, a.state.bpm)
+    }
+}
