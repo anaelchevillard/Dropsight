@@ -55,7 +55,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
     private var styleBusy = false, styleTop = ""
     // DJ library: what plays is recognised by its sound every 4 s; the file analysis then gives sections and drops
     private var library: LibraryIndex?
-    private var recognised: (m: LibraryIndex.Match, at: Double)?
+    private var recognised: (m: LibraryIndex.Match, at: Double, trackID: Int)?   // trackID: the analyzer's, when heard
     private var libBusy = false, lastLib = -10.0
     private let libQ = DispatchQueue(label: "library", qos: .utility)
     func setLibrary(_ l: LibraryIndex?) { q.async { [self] in library = l; recognised = nil } }
@@ -274,7 +274,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
     private func listenLibrary(_ f: NeuralFollower) {
         let now = analyzer.state.time, sr = tap.sampleRate
         guard let lib = library, !libBusy, now - lastLib >= 4 else { return }
-        let w = Array(f.snapshot().suffix(Int(sr * 10))), bpm = analyzer.state.bpm, a = analyzer
+        let w = Array(f.snapshot().suffix(Int(sr * 10))), bpm = analyzer.state.bpm, a = analyzer, id = analyzer.state.trackID
         guard w.count >= Int(sr * 8) else { return }
         libBusy = true; lastLib = now
         libQ.async { [weak self] in
@@ -288,8 +288,8 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
                         let line = String(format: "Morceau reconnu dans la bibliothèque : %@", lib.tracks[m.track].name)
                         DispatchQueue.main.async { ShowController.log(line) }
                     }
-                    self.recognised = (m, now)
-                } else if let h = self.recognised, now - h.at > 20 { self.recognised = nil }   // not heard for 20 s: gone
+                    self.recognised = (m, now, id)
+                } else if let h = self.recognised, now - h.at > 10 { self.recognised = nil }   // not heard for 10 s: gone
             }
         }
     }
@@ -306,6 +306,8 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
             if !p.isPlaying { st.section = .silence }
         } else {
             st = analyzer.output
+            // until the analyzer hears another track: the DJ moved on, maybe to one the library doesn't have
+            if let h = recognised, h.trackID != st.trackID { recognised = nil }
             if let h = recognised, let lib = library, st.section != .silence {
                 let tr = lib.tracks[h.m.track], pos = h.m.time + (st.time - h.at) * h.m.rate
                 if pos < tr.duration { tr.apply(to: &st, at: pos, rate: h.m.rate); heardName = tr.name } else { heardName = "" }

@@ -7,13 +7,15 @@ import Network
 
 /// Live-desk actions, reachable from the UI, global hotkeys, MIDI pads and OSC.
 enum ShowAction: String, CaseIterable, Codable, Identifiable {
-    case tap, drop, notDrop, blackout, strobe, freeze, palette, keepLook, flash, auto
+    case tap, drop, mega, reset, notDrop, blackout, strobe, freeze, palette, keepLook, flash, auto
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .tap: "Tap tempo"
         case .drop: "DROP !"
+        case .mega: "Mega drop"
+        case .reset: "Tout arrêter"
         case .notDrop: "Pas un drop"
         case .blackout: "Blackout"
         case .strobe: "Strobe (maintenu)"
@@ -29,6 +31,8 @@ enum ShowAction: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .tap: "T"
         case .drop: "D"
+        case .mega: "M"
+        case .reset: "X"
         case .notDrop: "N"
         case .blackout: "B"
         case .strobe: "S"
@@ -45,6 +49,8 @@ enum ShowAction: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .tap: 17
         case .drop: 2
+        case .mega: 46
+        case .reset: 7
         case .notDrop: 45
         case .blackout: 11
         case .strobe: 1

@@ -42,6 +42,7 @@ final class ShowController: ObservableObject {
     @AppStorage("midiEnabled") var midiEnabled = true { didSet { setupControls() } }
     @AppStorage("abletonLink") var abletonLink = true { didSet { setupControls() } }
     @AppStorage("webRemote") var webRemote = false { didSet { startWeb() } }   // control page open to the network
+    @AppStorage("webKey") var webKey = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12).lowercased())
     private var webServer: WebServer?
     private var link: LinkClock?
     @AppStorage("dropBias") var dropBias = 1.0
@@ -254,11 +255,12 @@ final class ShowController: ObservableObject {
         }
     }
 
-    func stop() {
+    /// `off`: the WLEDs are switched off too, whatever the "turn off on stop" setting says.
+    func stop(off: Bool = false) {
         pipeline.stop()
         monitor?.cancel()
         // Hand the LEDs back at once instead of WLED's ~2.5 s realtime timeout
-        let json = turnOffOnStop ? #"{"live":false,"on":false}"# : #"{"live":false}"#
+        let json = turnOffOnStop || off ? #"{"live":false,"on":false}"# : #"{"live":false}"#
         for host in Set(zones.filter { $0.kind == .wled && !$0.host.isEmpty }.map(\.host)) {
             Task { await WLEDInfo.setState(host: host, json) }
         }
@@ -451,6 +453,12 @@ final class ShowController: ObservableObject {
             let v = keepLook
             pipeline.manual { m, _ in m.lockLook = v }
         case .flash: pipeline.manual { m, t in m.flashAt = t }
+        case .reset:     // everything as when the app opens: show stopped, lights off, nothing held by hand
+            perform(.auto)
+            manualScene = nil
+            pipeline.manual { m, _ in m.dropAt = nil; m.megaAt = nil; m.flashAt = nil; m.paletteShift = 0 }
+            stop(off: true)
+        case .mega: pipeline.manual { m, t in m.dropAt = t; m.megaAt = t }
         case .auto:
             manualSection = nil; manualLook = nil; speed = 1
             for a in [ShowAction.blackout, .strobe, .freeze, .keepLook] where isOn(a) { perform(a) }
@@ -542,7 +550,7 @@ final class ShowController: ObservableObject {
 
     func fader(_ f: Fader) -> Binding<Double> {
         switch f {
-        case .intensity: Binding(get: { self.brightness }, set: { self.brightness = max(0.05, $0) })
+        case .intensity: Binding(get: { self.brightness }, set: { self.brightness = min(1, max(0.05, $0)) })
         case .darkness: Binding(get: { self.darkness }, set: { self.darkness = $0 })
         case .strobe: Binding(get: { self.strobeAmount }, set: { self.strobeAmount = $0 })
         }
@@ -607,7 +615,7 @@ final class ShowController: ObservableObject {
     func startWeb() {
         webServer = nil
         do {
-            webServer = try WebServer(remote: webRemote, webDir: Self.webDir) { [weak self] method, path, body, reply in
+            webServer = try WebServer(remote: webRemote, key: webKey, webDir: Self.webDir) { [weak self] method, path, body, reply in
                 Task { @MainActor in
                     guard let self else { return reply(503, "text/plain", Data()) }
                     let (status, data) = self.web(method, path, body)

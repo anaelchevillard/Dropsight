@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CryptoKit
 import ShowCore
 
@@ -32,40 +33,61 @@ extension ShowController {
             let files = (FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])?
                 .compactMap { $0 as? URL } ?? []).filter { Self.audioExtensions.contains($0.pathExtension.lowercased()) }
                 .sorted { $0.path < $1.path }
-            var tracks: [LibraryTrack] = [], fresh = 0
+            var tracks: [LibraryTrack] = [], fresh = 0, kept: Set<String> = []
+            let nets = (BeatThis(), StyleNet())      // loaded once for the whole folder
+            // Everything on the main actor checks the cancel there: a scan replaced or forgotten never writes after it
             func publish() async {
                 let idx = LibraryIndex(tracks)
-                p.setLibrary(idx)
                 let rows = tracks.map { t in (t.name, t.bpm, t.sections.filter { $0.section == .drop }.count) }
-                await MainActor.run { libraryTracks = rows }
+                await MainActor.run { if !Task.isCancelled { p.setLibrary(idx); libraryTracks = rows } }
             }
             for (i, url) in files.enumerated() {
                 if Task.isCancelled { return }
                 let n = files.count
-                await MainActor.run { libraryScan = (i, n, url.deletingPathExtension().lastPathComponent) }
-                guard let (t, new) = Self.libraryTrack(url) else { continue }
-                tracks.append(t)
-                if new { fresh += 1; if fresh % 10 == 0 { await publish() } }   // usable while the rest is analysed
+                await MainActor.run { if !Task.isCancelled { libraryScan = (i, n, url.deletingPathExtension().lastPathComponent) } }
+                guard let (t, new, key) = Self.libraryTrack(url, nets: nets) else { continue }
+                tracks.append(t); kept.insert(key)
+                // usable while the rest is analysed; the index is rebuilt whole, so less often once it is big
+                if new { fresh += 1; if fresh % (fresh <= 50 ? 10 : 200) == 0 { await publish() } }
             }
+            if Task.isCancelled { return }
             await publish()
+            // analyses of files gone from the folder (deleted, or the folder changed); none if the folder can't be
+            // read right now (a disk not plugged in)
+            for f in files.isEmpty ? [] : (try? FileManager.default.contentsOfDirectory(at: Self.libraryCache, includingPropertiesForKeys: nil)) ?? []
+            where f.pathExtension == "json" && !kept.contains(f.deletingPathExtension().lastPathComponent) {
+                try? FileManager.default.removeItem(at: f)
+            }
             let line = String(format: "Bibliothèque : %d morceaux analysés (%d nouveaux)", tracks.count, fresh)
             await MainActor.run {
-                libraryScan = nil
+                if !Task.isCancelled { libraryScan = nil }
                 ShowController.log(line)
             }
         }
     }
 
-    /// The cached analysis of `url`, or a new one (true) when the file is new or changed.
-    nonisolated static func libraryTrack(_ url: URL) -> (LibraryTrack, Bool)? {
-        let stamp = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0
-        let key = Insecure.MD5.hash(data: Data(url.path.utf8)).map { String(format: "%02x", $0) }.joined()
+    /// Longer files are recorded mixes, not tracks: decoding one whole would take gigabytes.
+    nonisolated static let maxTrackSeconds = 20.0 * 60
+
+    /// The cached analysis of `url`, or a new one (true) when the file is new or changed, and its cache name.
+    /// The cache is named after the file's name, size and date, so moving the folder keeps the analyses.
+    nonisolated static func libraryTrack(_ url: URL, nets: (BeatThis?, StyleNet?)) -> (LibraryTrack, Bool, String)? {
+        let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        let stamp = v?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        func md5(_ s: String) -> String { Insecure.MD5.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
+        let key = md5("\(url.lastPathComponent)|\(v?.fileSize ?? 0)|\(stamp)")
         let cache = libraryCache.appendingPathComponent(key + ".json")
-        if let d = try? Data(contentsOf: cache), let t = try? JSONDecoder().decode(LibraryTrack.self, from: d), t.stamp == stamp { return (t, false) }
-        guard let a = try? AudioFile.mono(url: url), !a.samples.isEmpty else { return nil }
+        let old = libraryCache.appendingPathComponent(md5(url.path) + ".json")   // before: named after the path
+        if !FileManager.default.fileExists(atPath: cache.path) { try? FileManager.default.moveItem(at: old, to: cache) }
+        if let d = try? Data(contentsOf: cache), var t = try? JSONDecoder().decode(LibraryTrack.self, from: d), t.stamp == stamp {
+            t.path = url.path
+            return (t, false, key)
+        }
+        guard let f = try? AVAudioFile(forReading: url), Double(f.length) / f.fileFormat.sampleRate <= maxTrackSeconds,
+              let a = try? AudioFile.mono(url: url), !a.samples.isEmpty else { return nil }
         let t = LibraryTrack(path: url.path, name: url.deletingPathExtension().lastPathComponent, stamp: stamp,
-                             samples: a.samples, sampleRate: a.sampleRate)
+                             samples: a.samples, sampleRate: a.sampleRate, nets: nets)
         try? JSONEncoder().encode(t).write(to: cache)
-        return (t, true)
+        return (t, true, key)
     }
 }

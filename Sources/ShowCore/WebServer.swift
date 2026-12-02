@@ -3,7 +3,8 @@ import Network
 
 /// A tiny HTTP/1.1 server for the control page: the app does all the work, the page only shows the state and sends
 /// commands (GET /api/state, GET /api/layout, POST /api/cmd, and the page's own files from `Web/`).
-/// Listens on this Mac only, unless `remote` (then any device on the network can drive the show).
+/// Listens on this Mac only, unless `remote`: then devices on the network can drive the show, with the `key` that the
+/// phone link carries (anyone on a party's Wi-Fi could otherwise take the lights).
 public final class WebServer {
     public static let port: UInt16 = 8765
     public typealias Handler = (_ method: String, _ path: String, _ body: Data, _ reply: @escaping (Int, String, Data) -> Void) -> Void
@@ -11,9 +12,10 @@ public final class WebServer {
     private let handler: Handler
     private let remote: Bool
     private let webDir: URL
+    private let key: String
 
     /// `webDir`: the page's static files. `port`: 8765 for the app, another one for tests.
-    public init(remote: Bool, webDir: URL, port: UInt16 = WebServer.port, handler: @escaping Handler) throws {
+    public init(remote: Bool, key: String = "", webDir: URL, port: UInt16 = WebServer.port, handler: @escaping Handler) throws {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
         if !remote { params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!) }
@@ -21,6 +23,7 @@ public final class WebServer {
         self.handler = handler
         self.remote = remote
         self.webDir = webDir
+        self.key = key
         listener.newConnectionHandler = { [weak self] c in
             c.start(queue: .main)
             self?.read(c, Data())
@@ -47,15 +50,17 @@ public final class WebServer {
                 let kv = line.split(separator: ":", maxSplits: 1)
                 if kv.count == 2 { headers[kv[0].lowercased()] = kv[1].trimmingCharacters(in: .whitespaces) }
             }
-            let length = headers["content-length"].flatMap { Int($0) } ?? 0
+            let length = max(0, headers["content-length"].flatMap { Int($0) } ?? 0)
             let body = buf[end.upperBound...]
             guard body.count >= length else { if done { c.cancel() } else { self.read(c, buf) }; return }
             guard parts.count >= 2 else { self.send(c, 400, "text/plain", Data()); return }
-            let path = String(parts[1].split(separator: "?").first ?? "/")
+            let target = parts[1].split(separator: "?", maxSplits: 1), path = String(target.first ?? "/")
+            let query = target.count > 1 ? String(target[1]) : ""
             // Another web site open in a browser of this Mac can send requests here: commands need the page's own
             // header (a site can only add one after asking first, and nothing here says yes), and the Host must be this
             // Mac (a site's name pointed at 127.0.0.1, "DNS rebinding", could otherwise read the state).
-            guard self.hostAllowed(headers["host"] ?? ""), parts[0] != "POST" || headers["x-show"] == "1" else {
+            guard self.hostAllowed(headers["host"] ?? ""), parts[0] != "POST" || headers["x-show"] == "1",
+                  !path.hasPrefix("/api/") || self.apiAllowed(query: query, loopback: Self.isLoopback(c.endpoint)) else {
                 self.send(c, 403, "text/plain", Data("Refusé".utf8)); return
             }
             self.route(String(parts[0]), path, Data(body.prefix(length))) { status, type, data in self.send(c, status, type, data) }
@@ -70,6 +75,20 @@ public final class WebServer {
         let mac = ProcessInfo.processInfo.hostName.lowercased()
         return name.split(separator: ".").count == 4 && name.split(separator: ".").allSatisfy { UInt8($0) != nil }
             || name == mac || name == mac + ".local" || name + ".local" == mac
+    }
+
+    /// This Mac's own page needs no key; any other device needs the phone link's.
+    public func apiAllowed(query: String, loopback: Bool) -> Bool {
+        loopback || !key.isEmpty && query.split(separator: "&").contains { $0 == "k=\(key)" }
+    }
+
+    private static func isLoopback(_ e: NWEndpoint) -> Bool {
+        guard case let .hostPort(host, _) = e else { return false }
+        switch host {
+        case .ipv4(let a): return a.isLoopback
+        case .ipv6(let a): return a.isLoopback || a.asIPv4?.isLoopback == true
+        default: return false
+        }
     }
 
     private func route(_ method: String, _ path: String, _ body: Data, _ reply: @escaping (Int, String, Data) -> Void) {

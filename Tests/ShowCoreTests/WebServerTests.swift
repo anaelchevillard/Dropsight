@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import ShowCore
 import XCTest
 
@@ -17,6 +18,12 @@ final class WebServerTests: XCTestCase {
         XCTAssertTrue(remote.hostAllowed("192.168.1.20:8765"))
         XCTAssertFalse(remote.hostAllowed("evil.example:8765"))
         XCTAssertFalse(remote.hostAllowed("1.2.3.999:8765"), "not an IP")
+        let keyed = try WebServer(remote: true, key: "abc123", webDir: dir, port: 18768) { _, _, _, reply in reply(200, "text/plain", Data()) }
+        XCTAssertTrue(keyed.apiAllowed(query: "", loopback: true), "the Mac's own page")
+        XCTAssertTrue(keyed.apiAllowed(query: "k=abc123", loopback: false))
+        XCTAssertFalse(keyed.apiAllowed(query: "", loopback: false), "a phone without the link's key")
+        XCTAssertFalse(keyed.apiAllowed(query: "k=abc12", loopback: false))
+        XCTAssertFalse(remote.apiAllowed(query: "k=", loopback: false), "no key set: network refused")
     }
 
     func testRequests() throws {
@@ -47,5 +54,17 @@ final class WebServerTests: XCTestCase {
         XCTAssertEqual(get("/api/cmd", method: "POST", headers: ["X-Show": "1"]).1, "POST /api/cmd")
         XCTAssertEqual(get("/..%2Findex.html").0, 404)
         XCTAssertEqual(get("/.hidden").0, 404)
+        // a negative length used to crash the app (URLSession can't send one: raw bytes)
+        let c = NWConnection(host: "127.0.0.1", port: 18767, using: .tcp)
+        let done = expectation(description: "raw"); var reply = ""
+        c.start(queue: .global())
+        c.send(content: Data("POST /api/cmd HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Show: 1\r\nContent-Length: -1\r\n\r\n".utf8), completion: .contentProcessed { _ in
+            c.receive(minimumIncompleteLength: 1, maximumLength: 4096) { d, _, _, _ in
+                reply = d.map { String(decoding: $0, as: UTF8.self) } ?? ""; done.fulfill()
+            }
+        })
+        wait(for: [done], timeout: 5)
+        c.cancel()
+        XCTAssertTrue(reply.hasPrefix("HTTP/1.1 200"), reply)
     }
 }

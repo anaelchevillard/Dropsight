@@ -61,9 +61,11 @@ public struct LibraryTrack: Codable, Sendable {
         self.sections = sections; self.prints = prints
     }
 
-    /// Analyses mono audio: sections with hindsight (Timeline) and fingerprint.
-    public init(path: String, name: String, stamp: Double, samples: [Float], sampleRate: Double) {
-        let tl = Timeline.analyze(samples: samples, sampleRate: sampleRate)
+    /// Analyses mono audio: sections with hindsight (Timeline) and fingerprint. `nets`: the AI models, loaded once
+    /// by the caller when it analyses many files.
+    public init(path: String, name: String, stamp: Double, samples: [Float], sampleRate: Double,
+                nets: (BeatThis?, StyleNet?) = (BeatThis(), StyleNet())) {
+        let tl = Timeline.analyze(samples: samples, sampleRate: sampleRate, beatNet: nets.0, styleNet: nets.1)
         var marks: [Mark] = []
         for s in tl.states where s.section != marks.last?.section {
             marks.append(Mark(t: max(marks.last?.t ?? 0, s.sectionStart), section: s.section))
@@ -98,7 +100,7 @@ public struct LibraryIndex: Sendable {
     let index: [UInt32: [UInt64]]       // hash → track << 32 | frame
 
     public init(_ tracks: [LibraryTrack]) {
-        self.tracks = tracks
+        self.tracks = tracks.map { var t = $0; t.prints = []; return t }    // only the index needs them: half the memory
         var ix: [UInt32: [UInt64]] = [:]
         for (t, tr) in tracks.enumerated() {
             for (f, h) in tr.prints.enumerated() where h != 0 { ix[h, default: []].append(UInt64(t) << 32 | UInt64(f)) }

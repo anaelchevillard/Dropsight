@@ -197,6 +197,10 @@ extension ShowEngine {
         let t = Float(c.t)
         let sparkle: Float = spark(p.index, c.seed) ? c.hat * s.high * 0.5 : 0
         if key.variant == -1 { return solid(c, p, key.section) }
+        if key.section == .silence {   // no music: the whole room softly lit, its two colours drifting slowly along the strips
+            let w = 0.5 + 0.5 * sin(2 * .pi * (p.h * 0.7 + Float(p.strip) * 0.25) + t * 0.15)
+            return (lerp(c.dom, c.acc, w) * (0.42 + 0.06 * sin(t * 0.4)), .zero, .zero)
+        }
         if c.sinceImpact < 0.3, [.verse, .chorus, .drop].contains(key.section) {   // the kick slams back: one hit
             let k = Float(c.sinceImpact / 0.3)
             let blast = lerp(c.acc, c.dom, k) * (1 - 0.5 * k)
@@ -214,7 +218,7 @@ extension ShowEngine {
         let gain = Self.gain[anim] ?? 1
         let lvl0: Float, fx: RGB
         switch key.section {
-        case .silence:    // no music: a soft pool of light drifting, so the room is never dead (0.12 was invisible on real LEDs)
+        case .silence:    // drawn above (soft light everywhere); kept for the hand-picked scenes
             lvl0 = 0.4; fx = .zero
         case .intro, .breakdown:
             lvl0 = (0.15 + 0.35 * s.level) * breath; fx = .zero

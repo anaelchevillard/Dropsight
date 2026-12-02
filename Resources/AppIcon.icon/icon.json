@@ -6,10 +6,10 @@
     {
       "layers" : [
         {
-          "blend-mode" : "normal",
+          "blend-mode" : "plus-lighter",
           "fill-specializations" : [
             {
-              "value" : "none"
+              "value" : "system-light"
             },
             {
               "appearance" : "dark",
@@ -17,7 +17,9 @@
             },
             {
               "appearance" : "tinted",
-              "value" : "automatic"
+              "value" : {
+                "solid" : "extended-gray:1.00000,1.00000"
+              }
             }
           ],
           "hidden" : false,
@@ -25,7 +27,7 @@
           "name" : "dfsdfsdf",
           "opacity-specializations" : [
             {
-              "value" : 0.4
+              "value" : 1
             },
             {
               "appearance" : "tinted",
@@ -52,7 +54,9 @@
             },
             {
               "appearance" : "tinted",
-              "value" : "automatic"
+              "value" : {
+                "solid" : "extended-gray:1.00000,1.00000"
+              }
             }
           ],
           "hidden" : false,
@@ -60,11 +64,7 @@
           "name" : "dfsdfsdf",
           "opacity-specializations" : [
             {
-              "value" : 0.3
-            },
-            {
-              "appearance" : "dark",
-              "value" : 0.3
+              "value" : 1
             },
             {
               "appearance" : "tinted",

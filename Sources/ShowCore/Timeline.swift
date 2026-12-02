@@ -8,13 +8,14 @@ public struct Timeline {
     public private(set) var states: [MusicState]
 
     public static func analyze(samples: [Float], sampleRate: Double, vocalsAt: (Double) -> Float = { _ in 0 },
-                               progress: (Double) -> Void = { _ in }) -> Timeline {
+                               progress: (Double) -> Void = { _ in },
+                               beatNet: BeatThis? = BeatThis(), styleNet: StyleNet? = StyleNet()) -> Timeline {
         let a = MusicAnalyzer(sampleRate: sampleRate)
         let hopN = 512
         // Beat This! on the whole track (with hindsight): its beats re-anchor the analyzer's grid every second
-        let nb = BeatThis().map { $0.track(samples: BeatThis.resample(samples, from: sampleRate)) }
+        let nb = beatNet.map { $0.track(samples: BeatThis.resample(samples, from: sampleRate)) }
         // Discogs-EffNet on the whole track: its style replaces the guess from tempo and kicks
-        if let net = StyleNet(), let act = net.activations(samples: BeatThis.resample(samples, from: sampleRate, to: StyleNet.sampleRate)) {
+        if let net = styleNet, let act = net.activations(samples: BeatThis.resample(samples, from: sampleRate, to: StyleNet.sampleRate)) {
             a.netStyle = net.style(act).style
         }
         progress(0.1)

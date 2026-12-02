@@ -23,6 +23,7 @@
     <span class="beats" id="beats"><i></i><i></i><i></i><i></i></span>
     <span id="bpm">—</span><small id="tempoSrc"></small>
   </div>
+  <button id="resetAll" data-t-title title="Arrête le show, éteint les lumières et remet tout comme à l'ouverture de l'app" data-t>Tout arrêter</button>
   <button id="run" class="primary" data-t>Lancer</button>
 </nav>
 
@@ -31,7 +32,9 @@
 <section id="live" class="page">
   <div class="now">
     <h1 id="moment" data-t>Show arrêté</h1>
+    <p id="dropEta"></p>
     <p id="detail"></p>
+    <p id="cues"><span id="cueTrack"></span> <span id="cueTransition"></span> <span id="cueFake"></span></p>
   </div>
 
   <canvas id="ceiling"></canvas>
@@ -46,7 +49,10 @@
     <button data-press="flash" title="E" data-t>Flash</button>
     <button data-hold="strobe" title="S" data-t>Strobe</button>
     <button data-hold="blackout" title="B" data-t>Blackout</button>
-    <button data-press="drop" class="drop" title="Enter" data-t>Drop</button>
+    <div class="pill">
+      <button data-press="drop" class="drop" title="Enter" data-t>Drop</button>
+      <button data-press="mega" class="drop" title="M" data-t>Mega drop</button>
+    </div>
   </div>
 
   <details id="more">
@@ -63,7 +69,7 @@
       <label class="check"><input type="checkbox" id="quantize"> <span data-t>Attendre le début de la mesure</span></label>
       <button id="auto" data-t>Tout remettre en auto</button>
     </div>
-    <p class="hint" data-t>Sur Auto, la musique décide. Une mémoire vide enregistre ce qui est choisi ; pleine, elle le rappelle (clic droit pour l'effacer). Clavier : Espace tap · Entrée drop · 1-0 effets · ← → effet · E flash · S/B maintenus · F figer · C autres couleurs · A auto.</p>
+    <p class="hint" data-t>Sur Auto, la musique décide. Une mémoire vide enregistre ce qui est choisi ; pleine, elle le rappelle (clic droit pour l'effacer). Clavier : Espace tap · Entrée drop · 1-0 effets · ← → effet · E flash · S/B maintenus · F figer · C autres couleurs · M mega drop · A auto.</p>
   </details>
 
   <footer>

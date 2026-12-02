@@ -6,12 +6,12 @@ let config = null, selRoom = null, selDevice = null, drag = null, view = { yaw: 
 const editingField = () => ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName) ? document.activeElement : null;
 
 async function refreshConfig() {
-  try { config = await (await fetch("/api/config")).json(); renderConfig(); } catch { /* app gone: the live poll says so */ }
+  try { config = await (await api("/api/config")).json(); renderConfig(); } catch { /* app gone: the live poll says so */ }
 }
 setInterval(() => { if (tab !== "live" && !document.hidden) refreshConfig(); }, 1000);
 setInterval(async () => {
   if (tab !== "analysis" || document.hidden) return;
-  try { historyData = await (await fetch("/api/history")).json(); drawChart(); } catch {}
+  try { historyData = await (await api("/api/history")).json(); drawChart(); } catch {}
 }, 1000);
 
 function tabShown(name) {
@@ -346,7 +346,7 @@ function renderSettings() {
   $("festivalWarn").hidden = s.profile !== "Festival";
   $("calibrate").disabled = s.calibrating;
   setText("calibrate", t(s.calibrating ? "Calibration… (écoute les clics)" : "Calibrer automatiquement (micro)"));
-  $("phoneURL").textContent = s.webRemote ? tf("Sur le même Wi-Fi, ouvre %@ dans le navigateur. Tout appareil du réseau peut alors piloter le show.", config.phoneURL)
+  $("phoneURL").textContent = s.webRemote ? tf("Sur le même Wi-Fi, ouvre %@ dans le navigateur. Le lien contient une clé : seuls ceux qui l'ont peuvent piloter le show.", config.phoneURL)
     : t("Coupé : la page n'est accessible que depuis ce Mac.");
   const b = s.dropBias;
   setText("dropBiasText", tf("Sensibilité aux drops : %@ (×%@)", t(b < 1 ? "plus sensible" : b > 1 ? "plus stricte" : "standard"), fmt(b, 2)));
@@ -387,7 +387,7 @@ $("lang").addEventListener("change", async () => { set("language", $("lang").val
 // ---------- Start ----------
 
 (async () => {
-  try { config = await (await fetch("/api/config")).json(); } catch {}
+  try { config = await (await api("/api/config")).json(); } catch {}
   await setLang(config?.settings?.language ?? "");
   showTab();
   poll();

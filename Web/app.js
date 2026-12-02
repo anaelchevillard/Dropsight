@@ -10,10 +10,14 @@ const momentColor = {
 };
 let layout = null, layoutID = null, state = null, editing = null, tab = "live";
 const onState = [];          // other tabs' renderers, called with every new state
+// A phone needs the key of the link shown in Réglages (kept for the next visits); the Mac's own window doesn't.
+const KEY = new URLSearchParams(location.search).get("k") || localStorage.getItem("k") || "";
+if (KEY) localStorage.setItem("k", KEY);
+const api = (path, opts) => fetch(KEY ? `${path}?k=${encodeURIComponent(KEY)}` : path, opts);
 
 async function cmd(body) {
   try {
-    const r = await fetch("/api/cmd", { method: "POST", headers: { "X-Show": "1" }, body: JSON.stringify(body) });
+    const r = await api("/api/cmd", { method: "POST", headers: { "X-Show": "1" }, body: JSON.stringify(body) });
     if (r.ok) render(await r.json());
     if (tab !== "live") refreshConfig();          // the other tabs show the settings: read them back at once
   } catch { /* the next poll shows the truth */ }
@@ -24,8 +28,8 @@ const hold = (name, on) => cmd({ a: "hold", name, on });
 
 async function poll() {
   try {
-    const s = await (await fetch("/api/state")).json();
-    if (!layout || s.layoutID !== layoutID) { layout = await (await fetch("/api/layout")).json(); layoutID = s.layoutID; }
+    const s = await (await api("/api/state")).json();
+    if (!layout || s.layoutID !== layoutID) { layout = await (await api("/api/layout")).json(); layoutID = s.layoutID; }
     render(s);
   } catch { setText("status", t("App injoignable")); }
   setTimeout(poll, document.hidden ? 1000 : 66);   // hidden tab or phone in the pocket: 1 poll a second
@@ -76,6 +80,11 @@ function render(s) {
 function renderLive(s) {
   setText("moment", s.running ? t(s.moment) : t("Show arrêté"));
   setText("detail", s.running ? s.detail : (s.status || t("Lance le show pour voir le plafond s'allumer.")));
+  const c = s.cues || {};
+  setText("dropEta", c.drop || "");
+  setText("cueTrack", c.track || "");
+  setText("cueTransition", c.transition || "");
+  setText("cueFake", c.fake || "");
   for (const k of ["brightness", "darkness", "strobe"]) if (editing !== k) $(k).value = s[k];
   $("quantize").checked = s.quantize;
   document.querySelector("[data-hold=strobe]").classList.toggle("on", s.strobeHold);
@@ -84,7 +93,7 @@ function renderLive(s) {
   $("auto").disabled = !s.manual;
 
   if (layout) {
-    list($("moments"), "m", [null, ...layout.moments].map((m) => [m, s.manualMoment === m, !s.manualMoment && s.music === m, LANG]), ([m, on, live]) => {
+    list($("moments"), "m", [null, ...layout.moments].map((m) => [m, s.manualMoment === m, s.music === m, LANG]), ([m, on, live]) => {
       const b = button(m ? t(m) : t("Auto"), () => set("moment", on && m ? null : m));
       b.classList.toggle("on", on); b.classList.toggle("live", live);
       return b;
@@ -169,6 +178,7 @@ function draw(cv, hex) {
 
 // Controls
 $("run").addEventListener("click", () => cmd({ a: "run" }));
+$("resetAll").addEventListener("click", () => act("reset"));
 $("auto").addEventListener("click", () => act("auto"));
 $("quantize").addEventListener("change", (e) => set("quantize", e.target.checked));
 $("source").addEventListener("change", (e) => set("source", e.target.value));
@@ -201,6 +211,7 @@ addEventListener("keydown", (e) => {
   const s = state;
   if (k === " ") act("tap");
   else if (k === "enter") act("drop");
+  else if (k === "m") act("mega");
   else if (k === "e") act("flash");
   else if (k === "f") act("freeze");
   else if (k === "c") act("palette");

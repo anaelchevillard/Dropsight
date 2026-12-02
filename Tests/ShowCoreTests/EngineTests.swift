@@ -77,19 +77,38 @@ final class EngineTests: XCTestCase {
             s.section = .drop; s.sectionStart = d; s.sectionStartBeat = Int(d * 2)
             var n = 0
             for f in 0..<(5 * 60) {
-                let c = e.render(s, at: d + Double(f) / 60)
-                guard f > 30 else { continue }                                           // after the drop's entry hit
-                let hues = Set([c[10], c[50], c[90]].map { (q: RGB) -> Int in
-                    let r = Int(q.x * 4), g = Int(q.y * 4), b = Int(q.z * 4)
-                    return r * 100 + g * 10 + b
-                })
-                if [c[10], c[50], c[90]].allSatisfy({ max($0.x, $0.y, $0.z) > 0.6 }), hues.count == 3 { n += 1 }   // bright, each strip its own colour
+                _ = e.render(s, at: d + Double(f) / 60)
+                if e.info.scene == "mega" { n += 1 }
             }
             return n
         }
         let first = megaFrames(from: 0), second = megaFrames(from: 100)
-        XCTAssertGreaterThan(first, 40)
-        XCTAssertLessThan(second, first / 4, "not twice on the same track")
+        XCTAssertGreaterThan(first, 200, "4 bars at 120 BPM = 8 s, the 5 s watched almost all in it")
+        XCTAssertEqual(second, 0, "not twice on the same track")
+    }
+
+    /// The desk's Mega drop fires at once, with no build before it, even right after the automatic one.
+    func testManualMegaDrop() {
+        var z = Zone(); z.ledCount = 105; z.host = "x"
+        let e = ShowEngine(zones: z.split(into: 3))
+        var s = MusicState(); s.bpm = 120; s.period = 0.5; s.level = 0.9; s.trackID = 1; s.section = .verse
+        e.manual.dropAt = 10; e.manual.megaAt = 10
+        var n = 0, white = 0, lit: Set<Int> = []
+        for f in 0..<(9 * 60) {
+            let t = 10 + Double(f) / 60
+            s.time = t
+            let c = e.render(s, at: t)
+            guard e.info.scene == "mega" else { continue }
+            n += 1
+            if f < 10, c.allSatisfy({ min($0.x, $0.y, $0.z) > 0.5 }) { white += 1 }          // the white impact
+            if (8 * 30..<12 * 30).contains(f) {                                              // bar 3: strips take turns
+                let on = (0..<3).filter { i in max(c[i * 35 + 17].x, c[i * 35 + 17].y, c[i * 35 + 17].z) > 0.3 }
+                if on.count == 1 { lit.insert(on[0]) }
+            }
+        }
+        XCTAssertGreaterThan(n, 400, "4 bars")
+        XCTAssertGreaterThan(white, 3)
+        XCTAssertEqual(lit, [0, 1, 2], "each strip gets its turn")
     }
 
     /// With music on, the ceiling is never lit evenly for long (eyes used to the dark see the whole room)
@@ -304,7 +323,7 @@ final class EngineTests: XCTestCase {
     }
 
     /// No music: the room is not dead, a very soft pool of light drifts.
-    func testSilenceStaysSoftlyLit() {
+    func testSilenceLightsTheRoomSoftly() {
         var z = Zone(); z.ledCount = 120; z.host = "x"
         let e = ShowEngine(zones: z.split(into: 3))
         let s = MusicState()                                  // silence, no tempo
@@ -315,9 +334,10 @@ final class EngineTests: XCTestCase {
             if f >= 300 { lit.append(c.reduce(Float(0)) { $0 + max($1.x, $1.y, $1.z) } / Float(c.count)) }
             if f == 599 { XCTAssertNotEqual(c, first, "it moves") }
         }
-        XCTAssertGreaterThan(lit.min()!, 0.012, "something lit")
-        XCTAssertLessThan(lit.max()!, 0.08, "but soft: a pool, not the room")
-        XCTAssertGreaterThan(e.render(s, at: 20).map { max($0.x, $0.y, $0.z) }.max()!, 0.3, "visible on real LEDs, after gamma")
+        XCTAssertGreaterThan(lit.min()!, 0.2, "the room lit")
+        XCTAssertLessThan(lit.max()!, 0.45, "but softly")
+        let c = e.render(s, at: 20)
+        XCTAssertGreaterThan(Float(c.filter { max($0.x, $0.y, $0.z) > 0.15 }.count) / Float(c.count), 0.9, "everywhere, not a few spots")
     }
 
     /// White: every lit LED is the flash's cold white.

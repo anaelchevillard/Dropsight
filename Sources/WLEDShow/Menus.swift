@@ -25,8 +25,9 @@ struct ShowCommands: Commands {
         CommandMenu(tr("Show")) {
             Button(c.running ? tr("Arrêter le show") : tr("Lancer le show")) { Task { await c.toggle() } }
                 .keyboardShortcut(.return, modifiers: .command)
+            Button(tr("Tout arrêter")) { c.perform(.reset) }.keyboardShortcut(".", modifiers: .command)
             Divider()
-            ForEach([ShowAction.flash, .drop, .notDrop, .tap]) { a in Button(tr(a.label)) { c.perform(a) } }
+            ForEach([ShowAction.flash, .drop, .mega, .notDrop, .tap]) { a in Button(tr(a.label)) { c.perform(a) } }
             Toggle(tr("Strobe"), isOn: Binding(get: { c.isOn(.strobe) }, set: { c.hold(.strobe, $0) }))
             Toggle(tr("Blackout"), isOn: Binding(get: { c.isOn(.blackout) }, set: { c.hold(.blackout, $0) }))
             Toggle(tr("Figer"), isOn: Binding(get: { c.isOn(.freeze) }, set: { c.hold(.freeze, $0) }))

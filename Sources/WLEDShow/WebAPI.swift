@@ -45,7 +45,7 @@ extension ShowController {
         return [
             "running": running, "status": status, "layoutID": zones.hashValue,
             "moment": shown.rawValue, "music": m.section.rawValue, "forced": manualSection != nil,
-            "detail": webDetail, "bpm": m.bpm.rounded(), "tempo": m.tempoSource, "beat": m.bpm > 0 ? m.beatInBar : -1,
+            "detail": webDetail, "cues": webCues, "bpm": m.bpm.rounded(), "tempo": m.tempoSource, "beat": m.bpm > 0 ? m.beatInBar : -1,
             "colors": colorHex,
             "brightness": brightness, "darkness": darkness, "strobe": strobeAmount, "speed": speed, "quantize": quantize,
             "ambiance": ambiance?.rawValue ?? "",
@@ -68,9 +68,23 @@ extension ShowController {
         let m = music
         guard running else { return "" }
         if manualSection != nil { return tr("choisi à la main · la musique : %@", tr(m.section.rawValue)) }
-        if m.section == .buildup, m.dropETA.isFinite { return tr("drop dans ~%@ temps", Int(m.dropETA.rounded())) }
         if !nowPlaying.isEmpty { return nowPlaying }
-        return tr("morceau %@ · %@", m.trackID + 1, m.style)
+        return m.style
+    }
+
+    /// What the analysis is seeing right now, as the old native window showed it: drop countdown (live guess, or
+    /// known from the analysed file), track number, a new track being mixed in, a fake drop just heard.
+    private var webCues: [String: String] {
+        let m = music
+        guard running else { return [:] }
+        var c = ["track": tr("Morceau %@", m.trackID + 1)]
+        if m.section == .buildup, m.dropETA.isFinite {
+            let n = Int(m.dropETA.rounded())
+            c["drop"] = m.dropKnown ? tr("Drop dans %@ temps (morceau connu)", n) : tr("Drop dans ~%@ temps", n)
+        }
+        if m.transition > 0.3 { c["transition"] = tr("Transition %@ %", Int(m.transition * 100)) }
+        if m.time - m.lastFakeDrop < 8 { c["fake"] = tr("Faux drop") }
+        return c
     }
 
     private func webCommand(_ c: [String: Any]) {

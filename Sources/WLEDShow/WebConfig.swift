@@ -38,7 +38,7 @@ extension ShowController {
                 "scan": libraryScan.map { ["done": $0.done, "total": $0.total, "name": $0.name] } ?? NSNull(),
                 "tracks": libraryTracks.map { [$0.name, $0.bpm.rounded(), $0.drops] as [Any] },
             ] as [String: Any],
-            "phoneURL": "http://\(ProcessInfo.processInfo.hostName):\(WebServer.port)",
+            "phoneURL": "http://\(ProcessInfo.processInfo.hostName):\(WebServer.port)/?k=\(webKey)",
         ]
     }
 
@@ -138,7 +138,7 @@ extension ShowController {
         case "profile": if let p = (v as? String).flatMap(Profile.init(rawValue:)) { profile = p }
         case "gamma": if let d { gamma = min(3, max(1, d)) }
         case "latencyMs": if let d { latencyMs = min(400, max(-400, d.rounded())) }
-        case "oscPort": if let d, (1024...65535).contains(Int(d)) { oscPort = Int(d) }
+        case "oscPort": if let d, (1024...65535).contains(d) { oscPort = Int(d) }
         case "customPalette":
             if let s = v as? String {
                 let hex = s.split(separator: ",").filter { $0.count == 6 && UInt32($0, radix: 16) != nil }.prefix(6)

@@ -88,7 +88,7 @@ public final class ShowEngine {
     var buildPeak: Float = 0, buildLength: Float = 0
     var lightAvg: Float = 0.2, smoothScale: Float = 1
     var wide = 0.0, quiet = 0.0      // seconds of "whole ceiling lit" / "nothing on" while music plays
-    var megaChecked = -1.0, megaStart: Double?, lastMega = -1e9, megaTrack = -1
+    var megaChecked = -1.0, megaStart: Double?, lastMega = -1e9, megaTrack = -1, seenMega = -1.0
 
     public init(zones: [Zone] = [Zone()]) { setZones(zones) }
 
@@ -285,6 +285,10 @@ public final class ShowEngine {
         let impactStrobe = t - s.lastImpact > 0.3 && t - s.lastImpact < 0.3 + 2 * period && s.drive > 0.3
         let barEnd = driving && barBeat == 3 && bar % 4 == 3
 
+        // Mega drop asked by hand: at once, whatever the build was, and it counts as the night's last one
+        if let m = manual.megaAt, m != seenMega, t >= m {
+            seenMega = m; megaChecked = m; megaStart = m; lastMega = t; megaTrack = s.trackID
+        }
         // Mega drop: decided once, a quarter second into a drop. Needs a long build that went all the way, a loud drop,
         // a club / festival profile, no other one on this track and none in the last 10 minutes.
         switch s.section {
@@ -300,7 +304,12 @@ public final class ShowEngine {
             }
         default: buildPeak = 0; buildLength = 0
         }
-        let mega = megaStart.map { t >= $0 + 0.35 && t < $0 + 0.35 + 8 * period && s.section == .drop } ?? false
+        // beats into the mega drop (4 bars from the drop's first beat), nil outside it
+        let megaX = megaStart.flatMap { m -> Double? in
+            let x = (t - m) / period
+            return x >= 0 && x < 16 && s.section == .drop ? x : nil
+        }
+        let mega = megaX != nil
         let rate = (buildEnd || dropStart || impactStrobe || barEnd) && director.strobeAllowed
             ? director.rate(period: period, wanted: 4 * fader) : 0
         // A real strobe is a very short flash: one frame per flash. Freezes the motion, dazzles, but adds little
@@ -364,7 +373,7 @@ public final class ShowEngine {
 
         // Scene cross-fades (hard cut into a drop, like a real show)
         let newKey = SceneKey(section: s.section, variant: variant, anim: variant >= 0 ? pool[variant].0 : .pool, twist: twist)
-        info.scene = "\(newKey.anim)/\(twist)"
+        info.scene = mega ? "mega" : "\(newKey.anim)/\(twist)"
         info.look = hand.look == Self.rainbow ? "Arc-en-ciel" : hand.look == Self.white ? "Blanc" : lookName
         if newKey != key {
             prevKey = key; key = newKey
@@ -417,14 +426,7 @@ public final class ShowEngine {
                 col = lerp(shade(c2, p, pk), col, max(0, min(1, fade * 1.6 - edge * 0.6)))
             }
             if rate > 0 { col = strobeOn ? strobeColor : col * 0.15 }
-            if mega {   // 2 bars of long full flashes, every strip its own colour, the whole wheel in turn, cold white every 3rd
-                let fr = director.rate(period: period, wanted: 2)
-                let x = absBeats * max(fr, 0.5)
-                let n = Int(x), lnI = p.strips > 1 ? p.strip : min(2, Int(p.h * 3))
-                let flash = n % 3 == 2 ? coldWhite : hsv(frac(Double(n) * 0.37 + Double(lnI) / 3), 1, 1)
-                let run = hsv(frac(Double(p.h) * 0.5 + Double(lnI) / 3 + absBeats / 2), 1, 0.35)   // rainbow racing between flashes
-                col = fr > 0 && frac(x) < 0.4 ? flash : run
-            }
+            if let x = megaX { col = megaColor(x, p, period: period, dom: cp.dom, acc: cp.acc) }
             if flash > 0 { col = pointwiseMax(col, (softFlash ? dom : themeFlash) * flash) }
             if manual.strobeHold { col = director.strobeAllowed ? (holdOn ? holdColor : .zero) : dom * (holdOn ? 1 : 0.1) }
             frame[p.index] = col.clamped(lowerBound: .zero, upperBound: white)
@@ -433,14 +435,14 @@ public final class ShowEngine {
         // Light budget: the room is never flooded, except for the short "big moments"
         let bigMoment = mega || (s.section == .drop && (c.sinceSection < 0.4 || phraseHit(c) > 0.3)) || c.crash > 0.5 || manual.strobeHold || rate > 0 || c.sinceImpact < 0.3 || flash > 0.05
         var budget: Float = switch s.section {
-        case .silence: 0.12
+        case .silence: 0.5       // no music: the room lit, softly (the darkness setting is for the show, not this)
         case .intro, .breakdown: 0.10
         case .verse: 0.15
         case .chorus: 0.25
         case .buildup: 0.08 + 0.4 * progress
         case .drop: sectionBeats < 64 ? 0.7 : 0.45   // full power for 16 bars, then a level the eyes can hold
         }
-        budget = bigMoment ? 1 : budget * (1.5 - dark)
+        budget = bigMoment ? 1 : s.section == .silence ? budget : budget * (1.5 - dark)
         // The budget holds the light averaged over ~1 s: a short hit on the beat can go full, lasting light can't.
         func avgOf(_ f: [RGB]) -> Float { f.reduce(Float(0)) { $0 + max($1.x, $1.y, $1.z) } / Float(f.count) }
         func scaleFor(_ f: [RGB]) -> Float {
@@ -460,7 +462,7 @@ public final class ShowEngine {
         }
         // No long even wash: when most of the ceiling stays lit for more than ~1 s, even dimly (trails included: eyes
         // used to the dark see it all), the light gathers into a few slow-moving patches and the rest goes black.
-        let gather = bigMoment ? 0 : Float(min(1, max(0, (wide - 0.75) / 0.5)))
+        let gather = bigMoment || s.section == .silence ? 0 : Float(min(1, max(0, (wide - 0.75) / 0.5)))
         // The budget eases in and out (a crash or a phrase start used to switch it full / dim from one frame to the next);
         // only deliberate flashes and the drop's first hit jump.
         let target = scaleFor(frame)
@@ -569,6 +571,37 @@ public final class ShowEngine {
             lookFrom = lookTarget
             lookTarget = target
             lookStart = t
+        }
+    }
+
+    /// The mega drop: 4 bars harder than any drop, in the track's own two colours (no rainbow), hits on black.
+    /// Bar 1-2: on every beat a full hit of the whole ceiling cut short, a cold-white strobe on the off-beat, and a
+    /// shockwave running from the middle of each strip to its ends; bar 3 the strips taking turns on the 8ths with
+    /// a white hit on the beat; bar 4 a strobe speeding up to 16ths. Flashes never pass the profile's cap; profiles
+    /// without strobe get the hits without the white flashes. `x`: beats since it started.
+    func megaColor(_ x: Double, _ p: Pixel, period: Double, dom: RGB, acc: RGB) -> RGB {
+        let n = Int(x), ph = Float(x - Double(n))
+        let hit = n % 2 == 0 ? dom : acc, other = n % 2 == 0 ? acc : dom
+        let strobe = director.strobeAllowed
+        func flashes(_ perBeat: Double) -> Double { strobe ? min(perBeat, director.maxFlashHz * period) : 0 }
+        switch n {
+        case 0..<8:
+            if n == 0, ph < 0.3 { return coldWhite }                        // the impact: a white blinder, cut dry
+            if flashes(2) >= 2, ph >= 0.5, ph < 0.58 { return coldWhite }   // off-beat strobe
+            let punch = hit * (ph < 0.25 ? 1 : exp(-(ph - 0.25) * 12))       // full, then gone well before the next beat
+            let wave = max(0, 1 - abs(abs(p.h - 0.5) * 2 - ph * 1.6) / 0.1)  // middle → ends, once per beat
+            return pointwiseMax(punch, other * wave)
+        case 8..<12:
+            if strobe, ph < 0.08 { return coldWhite }                       // white hit on every beat
+            let m = Int(x * 2), lanes = p.strips > 1 ? p.strips : 3
+            let lane = p.strips > 1 ? p.strip : min(2, Int(p.h * 3))
+            let k = Float(x * 2 - Double(m))
+            return m % lanes == lane && k < 0.6 ? (m / lanes % 2 == 0 ? dom : acc) : .zero
+        default:      // last bar: 4 then 8 flashes a beat (as fast as the cap allows), white and colour, black between
+            let perBeat = flashes(n < 14 ? 4 : 8)
+            guard perBeat > 0 else { return hit * (ph < 0.25 ? 1 : exp(-(ph - 0.25) * 12)) }
+            let y = x * perBeat, i = Int(y)
+            return y - Double(i) < 0.35 ? (i % 2 == 0 ? coldWhite : dom) : .zero
         }
     }
 

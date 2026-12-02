@@ -5,7 +5,6 @@ import XCTest
 struct Part {
     var seconds: Double
     var kick: Float = 0.8
-    var kicksPerBeat = 1.0      // 2 = 8th-note kicks, 4 = 16ths (kick rolls)
     var bass: Float = 0.3
     var hats: Float = 0.1
     var roll = false            // accelerating snare roll (build-up)
@@ -43,8 +42,7 @@ final class ShowCoreTests: XCTestCase {
                 let bpm = bpm + ramp * t
                 let tb = (beat - floor(beat)) * 60 / bpm
                 let th = ((beat + 0.5) - floor(beat + 0.5)) * 60 / bpm
-                let kb = beat * p.kicksPerBeat, tk = (kb - floor(kb)) * 60 / bpm / p.kicksPerBeat
-                var x = p.kick * Float(sin(2 * .pi * p.kickHz * tk) * exp(-tk / 0.08))
+                var x = p.kick * Float(sin(2 * .pi * p.kickHz * tb) * exp(-tb / 0.08))
                 x += p.bass * Float(sin(2 * .pi * p.bassHz * t)) * Float(min(1, tb / 0.1))   // sidechained sub
                 x += Float.random(in: -1...1, using: &rng) * Float(exp(-th / 0.02)) * p.hats
                 for f in p.chord { x += 0.06 * Float(sin(2 * .pi * f * t)) }
