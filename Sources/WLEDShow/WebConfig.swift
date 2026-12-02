@@ -33,6 +33,11 @@ extension ShowController {
             "faders": Fader.allCases.map { f in
                 ["id": f.rawValue, "cc": ccMap.first { $0.value == f }.map { "CC \($0.key)" } ?? "", "learning": faderLearn == f] as [String: Any]
             },
+            "library": [
+                "folder": libraryFolder,
+                "scan": libraryScan.map { ["done": $0.done, "total": $0.total, "name": $0.name] } ?? NSNull(),
+                "tracks": libraryTracks.map { [$0.name, $0.bpm.rounded(), $0.drops] as [Any] },
+            ] as [String: Any],
             "phoneURL": "http://\(ProcessInfo.processInfo.hostName):\(WebServer.port)",
         ]
     }
@@ -119,6 +124,9 @@ extension ShowController {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             NSWorkspace.shared.open(dir)
         case "onboarding": showOnboarding = true
+        case "libraryChoose": chooseLibrary()
+        case "libraryScan": scanLibrary()
+        case "libraryForget": libraryFolder = ""; scanLibrary()
         default: break
         }
     }

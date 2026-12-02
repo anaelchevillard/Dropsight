@@ -296,6 +296,36 @@ $("resetDropBias").addEventListener("click", () => cmd({ a: "resetDropBias" }));
 $("openLog").addEventListener("click", () => cmd({ a: "openLog" }));
 $("openSessions").addEventListener("click", () => cmd({ a: "openSessions" }));
 
+// ---------- Library ----------
+
+function renderLibrary() {
+  const L = config.library;
+  $("libFolder").textContent = L.folder ? tf("Dossier : %@", L.folder) : t("Aucun dossier choisi.");
+  $("libScan").hidden = $("libForget").hidden = !L.folder;
+  $("libFilter").hidden = !L.tracks.length;
+  $("libProgress").textContent = L.scan ? tf("Analyse %@ / %@ : %@", L.scan.done + 1, L.scan.total, L.scan.name)
+    : L.folder ? tf("%@ morceaux prêts.", L.tracks.length) : "";
+  const q = $("libFilter").value.trim().toLowerCase();
+  const rows = (q ? L.tracks.filter((r) => r[0].toLowerCase().includes(q)) : L.tracks).slice(0, 300);   // a long list stays fast
+  if (changed($("libTracks"), [rows, LANG, "rows"])) {
+    $("libTracks").replaceChildren(...rows.map(([name, bpm, drops]) => {
+      const el = document.createElement("div"); el.className = "item";
+      const b = document.createElement("b"); b.textContent = name;
+      const s = document.createElement("small");
+      s.textContent = [bpm ? `${bpm} BPM` : "", drops ? tf("%@ drop(s)", drops) : t("pas de drop")].filter(Boolean).join(" · ");
+      el.append(b, s); return el;
+    }));
+  }
+}
+onState.push((s) => {
+  if (tab !== "library") return;
+  $("libHeard").textContent = s.heard ? tf("En cours : %@ (drops connus à l'avance)", s.heard) : s.running ? t("Aucun morceau de la bibliothèque reconnu pour l'instant.") : "";
+});
+$("libChoose").onclick = () => cmd({ a: "libraryChoose" });
+$("libScan").onclick = () => cmd({ a: "libraryScan" });
+$("libForget").onclick = () => cmd({ a: "libraryForget" });
+$("libFilter").oninput = () => renderLibrary();
+
 // ---------- Settings ----------
 
 function renderSettings() {

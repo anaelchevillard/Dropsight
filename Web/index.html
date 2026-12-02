@@ -160,7 +160,17 @@
 
 <!-- LIBRARY -->
 <section id="library" class="page" hidden>
-  <div id="libraryBox"></div>
+  <div class="bar">
+    <button id="libChoose" data-t>Choisir le dossier de mes morceaux…</button>
+    <button id="libScan" data-t>Analyser à nouveau</button>
+    <button id="libForget" data-t>Oublier ce dossier</button>
+  </div>
+  <p id="libFolder"></p>
+  <p id="libHeard" class="heard"></p>
+  <p id="libProgress"></p>
+  <input id="libFilter" type="search" data-t-ph placeholder="Chercher un morceau">
+  <div id="libTracks" class="list"></div>
+  <p class="hint" data-t>Chaque morceau du dossier est analysé une fois (sections, drops, empreinte du son). Pendant ton set, l'app reconnaît au son le morceau joué, quel que soit le logiciel (rekordbox, Serato, clé USB sur platines) : elle connaît alors ses drops à l'avance, même si tu changes son tempo.</p>
 </section>
 
 <!-- ANALYSIS -->

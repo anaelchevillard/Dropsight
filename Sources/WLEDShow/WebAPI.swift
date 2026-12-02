@@ -57,7 +57,7 @@ extension ShowController {
             "lookName": playingLook.hasPrefix("look#") ? "" : playingLook,
             "manual": manualActive,
             "memories": memories.map { m -> Any in m.map { ["name": $0.name, "moment": $0.section?.rawValue ?? ""] } ?? NSNull() },
-            "source": source,
+            "source": source, "heard": heardTrack,
             "sources": [["id": "", "name": "Tout le son du Mac"], ["id": "file", "name": "Un fichier audio"]]
                 + apps.map { ["id": $0.id, "name": $0.playing ? "♪ \($0.name)" : $0.name] },
             "track": track.map { $0.title } ?? "", "loading": loading ?? NSNull(),

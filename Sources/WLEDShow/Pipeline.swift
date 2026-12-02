@@ -15,6 +15,7 @@ struct Snapshot {
     var dislikedLooks: Set<String>
     var scene = ""                 // engine's scene playing ("anim/twist") and colour look
     var look = ""
+    var heardTrack = ""            // DJ library: the track recognised by its sound
 }
 
 /// Audio → analyzer (or pre-analyzed timeline) → show engine → WLED / Art-Net / sACN, all on one serial queue.
@@ -52,6 +53,12 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
     private static let styleNet = StyleNet()
     private var styleAvg: [Float] = [], styleN = 0, styleTrack = -1, lastStyle = -10.0, trackPrint = TrackPrint()
     private var styleBusy = false, styleTop = ""
+    // DJ library: what plays is recognised by its sound every 4 s; the file analysis then gives sections and drops
+    private var library: LibraryIndex?
+    private var recognised: (m: LibraryIndex.Match, at: Double)?
+    private var libBusy = false, lastLib = -10.0
+    private let libQ = DispatchQueue(label: "library", qos: .utility)
+    func setLibrary(_ l: LibraryIndex?) { q.async { [self] in library = l; recognised = nil } }
     private let signposter = OSSignposter(subsystem: "com.wledmusicshow.app", category: "show")
     private let onUpdate: (Snapshot) -> Void
 
@@ -150,6 +157,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
     }
 
     private var lastTrack = 0
+    private var heardName = ""
     private var fps = 60.0
 
     /// 30 fps when the Wi-Fi struggles: fewer packets, fewer late frames.
@@ -221,7 +229,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
                 }
             }
         }
-        if let f = follower { listenStyle(f) }
+        if let f = follower { listenStyle(f); listenLibrary(f) }
         recorder?.audio(samples)
         vocal?.feed(samples)
         syncT = analyzer.state.time
@@ -263,6 +271,29 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         }
     }
 
+    private func listenLibrary(_ f: NeuralFollower) {
+        let now = analyzer.state.time, sr = tap.sampleRate
+        guard let lib = library, !libBusy, now - lastLib >= 4 else { return }
+        let w = Array(f.snapshot().suffix(Int(sr * 10))), bpm = analyzer.state.bpm, a = analyzer
+        guard w.count >= Int(sr * 8) else { return }
+        libBusy = true; lastLib = now
+        libQ.async { [weak self] in
+            let m = lib.match(BeatThis.resample(w, from: sr, to: AudioPrint.sampleRate), bpm: bpm)
+            self?.q.async {
+                guard let self else { return }
+                self.libBusy = false
+                guard a === self.analyzer else { return }
+                if let m {
+                    if m.track != self.recognised?.m.track {
+                        let line = String(format: "Morceau reconnu dans la bibliothèque : %@", lib.tracks[m.track].name)
+                        DispatchQueue.main.async { ShowController.log(line) }
+                    }
+                    self.recognised = (m, now)
+                } else if let h = self.recognised, now - h.at > 20 { self.recognised = nil }   // not heard for 20 s: gone
+            }
+        }
+    }
+
     private func renderFrame() {
         let id = signposter.beginInterval("render")
         defer { signposter.endInterval("render", id) }
@@ -275,6 +306,10 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
             if !p.isPlaying { st.section = .silence }
         } else {
             st = analyzer.output
+            if let h = recognised, let lib = library, st.section != .silence {
+                let tr = lib.tracks[h.m.track], pos = h.m.time + (st.time - h.at) * h.m.rate
+                if pos < tr.duration { tr.apply(to: &st, at: pos, rate: h.m.rate); heardName = tr.name } else { heardName = "" }
+            } else { heardName = "" }
             if now - syncWall > 1 { st.section = .silence }   // app paused: no more buffers
             t = syncT + (now - syncWall) + latency
         }
@@ -292,7 +327,8 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         if tick % 4 == 0 {
             let snap = Snapshot(state: st, colors: colors, silentInput: zeroSince.map { now - $0 } ?? 0, heard: heard,
                                 playerTime: player?.currentTime, playerDuration: player?.duration,
-                                dislikedLooks: engine.settings.dislikedLooks, scene: engine.info.scene, look: engine.info.look)
+                                dislikedLooks: engine.settings.dislikedLooks, scene: engine.info.scene, look: engine.info.look,
+                                heardTrack: heardName)
             let cb = onUpdate
             DispatchQueue.main.async { cb(snap) }
         }

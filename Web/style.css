@@ -114,6 +114,8 @@ details[open] summary::before { content: "▾ "; }
 .swatches button.auto { width: auto; padding: 0 10px; border: 1px solid var(--line); font-size: 12px; align-items: center; }
 .swatches button.auto.on { background: var(--text); color: #000; }
 .check { display: flex; align-items: center; gap: 8px; color: var(--dim); }
+.heard { font-weight: 600; }
+#libFilter { width: 100%; margin: 6px 0 10px; }
 .hint { color: var(--dim); font-size: 12px; margin: 14px 0 0; }
 
 footer { display: flex; align-items: center; gap: 10px; color: var(--dim); font-size: 12px; }

@@ -49,6 +49,12 @@ final class ShowController: ObservableObject {
     @AppStorage("roomSize") var roomSize = "5,4,2.5"
     /// Interface language ("" = the system's): the page and the app's menus and messages.
     @AppStorage("language") var language = ""
+    // DJ library (DJLibrary.swift)
+    @AppStorage("libraryFolder") var libraryFolder = ""
+    @Published var libraryTracks: [(name: String, bpm: Double, drops: Int)] = []
+    @Published var libraryScan: (done: Int, total: Int, name: String)?
+    @Published var heardTrack = ""
+    var scanTask: Task<Void, Never>?
     @AppStorage("onboarded") var onboarded = false
 
     // Runtime
@@ -104,7 +110,7 @@ final class ShowController: ObservableObject {
     /// Same zone layout as the engine, for previews and the 3D room (positions, ranges). Rebuilt only when zones change.
     private(set) var layout = ShowEngine(zones: [])
 
-    private lazy var pipeline = ShowPipeline { [weak self] s in self?.receive(s) }
+    lazy var pipeline = ShowPipeline { [weak self] s in self?.receive(s) }
     private var midi: MIDIInput?
     private var monitor: Task<Void, Never>?
     private var osc: OSCServer?
@@ -138,6 +144,7 @@ final class ShowController: ObservableObject {
         apply()
         setupControls()
         startWeb()
+        scanLibrary()
         discovery.start()
         refreshApps()
         Task { await checkDevices() }
@@ -291,6 +298,7 @@ final class ShowController: ObservableObject {
         colors = s.colors
         if playingScene != s.scene { playingScene = s.scene }
         if playingLook != s.look { playingLook = s.look }
+        if heardTrack != s.heardTrack { heardTrack = s.heardTrack }
         playerTime = s.playerTime
         playerDuration = s.playerDuration
         if s.dislikedLooks != dislikedLooks {

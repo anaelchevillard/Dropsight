@@ -1,7 +1,7 @@
 import Accelerate
 import Foundation
 
-public enum Section: String, CaseIterable, Codable {
+public enum Section: String, CaseIterable, Codable, Sendable {
     case silence = "Silence", intro = "Intro", verse = "Couplet", chorus = "Refrain",
          buildup = "Montée", drop = "DROP", breakdown = "Break"
 }
