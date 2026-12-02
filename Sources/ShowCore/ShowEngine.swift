@@ -114,7 +114,7 @@ public final class ShowEngine {
     private var flashStart = -Double.infinity, seenFlash: Double?   // hand flash, capped like the strobe
     private var themeIdx = -1, themeDue = false, tracksOnTheme = 0, lookFast = false
     private var forced: Section?, forcedAt = 0.0
-    private var lastFlash = -1, lastHoldFlash = -1, flashLeft = 0, holdLeft = 0, longDrop = -1.0
+    private var lastFlash = -1, lastStrobeKick = -10.0, strobeKicks = 0, lastHoldFlash = -1, flashLeft = 0, holdLeft = 0, longDrop = -1.0
     // "Mega drop": the one full-on, all-colours dazzle, kept for the biggest drop of a track and rare over the night
     private var buildPeak: Float = 0, buildLength: Float = 0
     private var lightAvg: Float = 0.2, smoothScale: Float = 1
@@ -339,11 +339,22 @@ public final class ShowEngine {
         // Flashes counted on the whole beat count (counting from the last beat only gave one flash at 1 per beat).
         // Colour sequence main → accent → third → cold white; the build end stays cold white.
         // A white flash lasts one frame; a colour flash two, or the eye can't tell the colour.
-        let flashIdx = Int((Double(beatIdx) + Double(phase)) * max(rate, 0.5))
+        // While kicks play (drop, impacts), one flash on each kick, exactly on it: on the beat grid alone it looked random
+        // whenever the grid drifted from the drums. The build end (no steady kick, accelerating) stays on the grid.
         let themeFlash = [dom, acc, to.alt].first { !isRed($0) } ?? coldWhite     // never saturated red
         let seq: [RGB] = (buildEnd ? [coldWhite] : settings.setTheme || s.section == .drop ? [themeFlash, coldWhite] : [dom, acc, to.alt, coldWhite]).map { isRed($0) ? coldWhite : $0 }
-        let strobeColor = seq[flashIdx % seq.count]
-        if rate > 0, flashIdx != lastFlash { lastFlash = flashIdx; flashLeft = strobeColor == coldWhite ? 1 : 2 }
+        let onKicks = !buildEnd && t - s.lastKick < 2 * period
+        var trigger = false
+        if rate > 0, onKicks {
+            if s.lastKick != lastStrobeKick, t - s.lastKick < 0.05, s.lastKick - lastStrobeKick >= 1 / director.maxFlashHz {
+                lastStrobeKick = s.lastKick; strobeKicks += 1; trigger = true
+            }
+        } else if rate > 0 {
+            let idx = Int((Double(beatIdx) + Double(phase)) * max(rate, 0.5))
+            if idx != lastFlash { lastFlash = idx; trigger = true }
+        }
+        let strobeColor = seq[max(0, onKicks ? strobeKicks : lastFlash) % seq.count]
+        if trigger { flashLeft = strobeColor == coldWhite ? 1 : 2 }
         let strobeOn = rate > 0 && flashLeft > 0
         if flashLeft > 0 { flashLeft -= 1 }
         director.update(s, profile: settings.profile, strobing: rate > 0, dt: dt, sectionBeats: sectionBeats)
@@ -1014,7 +1025,7 @@ public final class ShowEngine {
             }()
         case .wells:      // wells of light: the strips cut into hard-edged blocks shuffled in 3 groups (new shuffle every
             {             // 4 bars), one group lit per beat: every block comes back within a few beats, never two in a row
-                let blk = min(p.segs - 1, Int(p.u * Float(p.segs))) + 32 * p.zone
+                let blk = min(5, Int(p.u * 6)) + 32 * p.zone      // 6 big blocks per strip
                 func lit(_ b: Int) -> Bool {
                     let group = Int(hash01(blk, UInt64(max(0, b) >> 4) &+ UInt64(c.s.trackSeed) << 20) * 3)
                     return group == (b + b / 3) % 3            // 0 1 2 1 2 0 2 0 1…: never the same group twice in a row

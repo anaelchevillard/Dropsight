@@ -241,6 +241,29 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(jumps, 0, "no sudden brightening between the kicks")
     }
 
+    /// The drop strobe flashes on the kicks themselves, even when the beat grid is off from the drums.
+    func testStrobeOnTheKicks() {
+        var z = Zone(); z.ledCount = 60; z.host = "x"
+        let e = ShowEngine(zones: [z])
+        e.settings.brightness = 1
+        var s = MusicState(); s.bpm = 128; s.period = 60 / 128; s.level = 0.9; s.trackID = 1
+        s.section = .buildup; s.sectionStart = 0; s.sectionStartBeat = 0; s.buildup = 0.95
+        var t = 0.0
+        while t < 10 { s.beatCount = Int(t / s.period); s.beatTime = Double(s.beatCount) * s.period; _ = e.render(s, at: t); t += 1.0 / 60 }
+        s.section = .drop; s.sectionStart = t; s.sectionStartBeat = s.beatCount
+        var flashes = 0, last = false
+        let d = t
+        while t < d + 6 {
+            s.beatCount = Int(t / s.period); s.beatTime = Double(s.beatCount) * s.period
+            let kick = s.beatTime + 0.15                                   // drums 150 ms after the grid
+            if t >= kick { s.lastKick = kick; s.kickStrength = 1 }
+            let on = e.render(s, at: t).contains { max($0.x, $0.y, $0.z) > 0.6 } && e.info.strobe
+            if on && !last { flashes += 1; XCTAssertLessThan(t - s.lastKick, 0.05, "flash at \(t - d) s: on a kick") }
+            last = on; t += 1.0 / 60
+        }
+        XCTAssertGreaterThanOrEqual(flashes, 6, "strobing")
+    }
+
     /// Wells of light: hard-edged blocks, a new set on every beat, never a block lit two beats in a row.
     func testWellsOfLight() {
         var z = Zone(); z.ledCount = 64; z.host = "x"
