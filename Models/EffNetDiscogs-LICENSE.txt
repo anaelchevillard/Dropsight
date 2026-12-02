@@ -1,0 +1,10 @@
+EffNetDiscogs.mlmodelc is a Core ML conversion of "discogs-effnet-bsdynamic-1" from the Essentia models
+(https://essentia.upf.edu/models.html), by Pablo Alonso-Jiménez, Xavier Serra and Dmitry Bogdanov,
+Music Technology Group, Universitat Pompeu Fabra.
+
+Licence: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+Non-commercial use only. Changes: converted from ONNX to Core ML (style activations output only).
+
+Alonso-Jiménez, P., Serra, X., & Bogdanov, D. (2022). Music Representation Learning Based on Editorial
+Metadata from Discogs. International Society for Music Information Retrieval Conference (ISMIR).

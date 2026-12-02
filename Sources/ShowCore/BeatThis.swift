@@ -89,8 +89,8 @@ public final class BeatThis {
         return mel.map { log1p(1000 * $0) }
     }
 
-    /// Resamples mono audio to 22.05 kHz.
-    public static func resample(_ x: [Float], from sr: Double) -> [Float] {
+    /// Resamples mono audio (to 22.05 kHz by default).
+    public static func resample(_ x: [Float], from sr: Double, to sampleRate: Double = sampleRate) -> [Float] {
         guard sr != sampleRate, !x.isEmpty else { return x }
         guard let inF = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 1),
               let outF = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),

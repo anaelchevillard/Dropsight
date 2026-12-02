@@ -1,4 +1,5 @@
 import AppKit
+import ShowCore
 
 /// The track playing in Spotify or Music (read locally over AppleScript; macOS asks once for permission),
 /// and optionally its genre from Deezer's public API (sends the title and artist to Deezer).
@@ -58,18 +59,5 @@ final class NowPlaying {
         return genres.lazy.compactMap(styleFor).first
     }
 
-    static func styleFor(_ genre: String) -> String? {
-        let g = genre.lowercased()
-        return switch true {
-        case g.contains("rock"), g.contains("metal"), g.contains("alternative"), g.contains("folk"): "Rock / Acoustique"
-        case g.contains("hard"), g.contains("trance"), g.contains("hardstyle"): "Trance / Hard"
-        case g.contains("techno"): "Techno"
-        case g.contains("house"), g.contains("garage"), g.contains("disco"), g.contains("funk"): "House"
-        case g.contains("dubstep"), g.contains("drum"), g.contains("bass"): "Drum & Bass"
-        case g.contains("rap"), g.contains("hip"), g.contains("trap"): "Hip-Hop / Trap"
-        case g.contains("jazz"), g.contains("classi"), g.contains("ambient"), g.contains("chill"): "Ambient / Chill"
-        case g.contains("pop"), g.contains("variét"), g.contains("chanson"): "Pop / Dance"
-        default: nil
-        }
-    }
+    static func styleFor(_ genre: String) -> String? { StyleNet.appStyle(genre: genre) }
 }

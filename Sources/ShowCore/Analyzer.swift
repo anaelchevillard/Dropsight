@@ -98,7 +98,9 @@ public final class MusicAnalyzer {
     var bpmCandidate = 0.0, candidateHits = 0, octaveFactor = 1.0
     var lockUntil = -1.0, phaseLocked = false
     var grid: BeatGrid?, gridUntil = -1.0, gridOffset = 0, gridDown: Int?
-    var styleHint: String?     // from the track's genre (online lookup)
+    var styleHint: String?     // from the track's genre (player tag or online lookup)
+    /// Style heard by the Discogs-EffNet model (set by its caller, kept across `newTrack`: the caller resets it); wins over `styleHint`.
+    public var netStyle: String?
     var taps: [Double] = []
     var lastSyntheticBeat = 0.0
 
@@ -245,7 +247,7 @@ public final class MusicAnalyzer {
         if state.trackID > 0 || state.beatCount - state.trackStartBeat > 16 { newTrack() }
         state.trackSeed = seed
         styleHint = style
-        if let style { state.style = style }
+        if let s = netStyle ?? style { state.style = s }
     }
 
     public func forceDrop() {

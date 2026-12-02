@@ -13,6 +13,10 @@ public struct Timeline {
         let hopN = 512
         // Beat This! on the whole track (with hindsight): its beats re-anchor the analyzer's grid every second
         let nb = BeatThis().map { $0.track(samples: BeatThis.resample(samples, from: sampleRate)) }
+        // Discogs-EffNet on the whole track: its style replaces the guess from tempo and kicks
+        if let net = StyleNet(), let act = net.activations(samples: BeatThis.resample(samples, from: sampleRate, to: StyleNet.sampleRate)) {
+            a.netStyle = net.style(act).style
+        }
         progress(0.1)
         var nextGrid = 0.0
         func anchor() {

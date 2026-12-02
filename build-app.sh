@@ -39,6 +39,8 @@ cp Info.plist "$APP/Contents/"
 # Beat This! neural beat tracker (Core ML), loaded from Contents/Resources
 mkdir -p "$APP/Contents/Resources"
 cp -R Models/BeatThis.mlmodelc Models/BeatThis-LICENSE.txt "$APP/Contents/Resources/"
+# Discogs-EffNet music style model (Core ML)
+cp -R Models/EffNetDiscogs.mlmodelc Models/EffNetDiscogs-LICENSE.txt "$APP/Contents/Resources/"
 xattr -cr "$APP"
 
 if [ -n "${SIGN_IDENTITY:-}" ]; then
