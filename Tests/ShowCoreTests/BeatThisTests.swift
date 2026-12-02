@@ -41,19 +41,24 @@ final class BeatThisTests: XCTestCase {
         XCTAssertEqual(off, 0, accuracy: 0.03)
     }
 
-    func testGridDrivesTheAnalyzer() {
+    /// The neural grid drives what the lights see; the analysis keeps its own beat clock; tap wins.
+    func testGridDrivesTheLightsOnly() {
         let a = MusicAnalyzer(sampleRate: 22050)
         a.process([Float](repeating: 0, count: 22050 * 2))
+        let own = a.state
         a.applyGrid(BeatGrid(period: 60.0 / 140, beat: 1.0, downbeat: 1.0))
-        XCTAssertEqual(a.state.bpm, 140, accuracy: 0.01)
-        XCTAssertEqual(a.state.tempoSource, "IA")
-        let phase = (a.state.beatTime - 1.0) / (60.0 / 140)
+        let o = a.output
+        XCTAssertEqual(o.bpm, 140, accuracy: 0.01)
+        XCTAssertEqual(o.tempoSource, "IA")
+        let phase = (o.beatTime - 1.0) / (60.0 / 140)
         XCTAssertEqual(phase, phase.rounded(), accuracy: 0.01, "on the grid")
-        XCTAssertEqual(a.state.beatInBar, ((a.state.beatCount - a.state.downbeat) % 4 + 4) % 4)
+        XCTAssertEqual(o.beatInBar, 2, "the grid's downbeat at 1.0 s, now ~2 s = 3rd beat of the bar")
+        XCTAssertEqual(a.state.beatTime, own.beatTime, "analysis clock untouched")
+        XCTAssertGreaterThanOrEqual(o.beatCount, own.beatCount - 1, "beat count carries on")
         // tap tempo wins over the model
         a.tap(at: 2.0); a.tap(at: 2.5); a.tap(at: 3.0)
         a.applyGrid(BeatGrid(period: 60.0 / 140, beat: 1.0, downbeat: nil))
-        XCTAssertEqual(a.state.bpm, 120, accuracy: 0.5)
+        XCTAssertEqual(a.output.bpm, 120, accuracy: 0.5)
     }
 
     func testFitRejectsLooseBeats() {

@@ -106,7 +106,7 @@ public final class ShowEngine {
     private var lookFrom: Look = (hex(0xFF0080), hex(0x00E5FF), hex(0xFFE600))
     private var lookTarget: Look = (hex(0xFF0080), hex(0x00E5FF), hex(0xFFE600))
     private var transitionStyle = 0
-    private var slotNo = -1, slotPick = 0, slotSection = Section.silence
+    private var occurrences: [Section: Int] = [:], occTrack = -1, lastSection = Section.silence
     private var lookStart = -10.0
     private var lookTrack = -1, lookShift = 0
     private var lookName = ""
@@ -213,33 +213,46 @@ public final class ShowEngine {
         let barBeat = ((beatIdx - s.downbeat) % 4 + 4) % 4
         let bar = max(0, beatIdx - s.downbeat) / 4
         let sectionBeats = Float(beatIdx - s.sectionStartBeat) + phase
-        // A new animation every slot of at most 3 s (2 bars on fast tracks, 1 bar, or half a bar on slow ones), drawn
-        // from a weighted pool that borrows moving scenes from the other moments, with a twist on top. Never the same twice.
-        let phraseIdx = bar / 8
-        let slotBeats = 8 * period <= 3 ? 8 : 4 * period <= 3 ? 4 : 2
-        let slot = max(0, beatIdx - s.downbeat) / slotBeats
-        let pool = Self.pool(s.section)
-        let salt = UInt64(Section.allCases.firstIndex(of: s.section) ?? 0) << 40
-        func raw(_ i: Int, not ex: Set<Int> = []) -> Int {
-            let total = pool.indices.reduce(0) { ex.contains($1) ? $0 : $0 + pool[$1].1 }
-            var r = Int(mix64(UInt64(s.trackSeed) &* 0x9E37_79B9 &+ UInt64(bitPattern: Int64(i)) &+ salt) % UInt64(max(1, total)))
-            for j in pool.indices where !ex.contains(j) { r -= pool[j].1; if r < 0 { return j } }
-            return 0
+        // Like a light operator busking the track: each moment of the track gets its cue (kept for the whole track, so
+        // the 2nd chorus looks like the 1st, only bigger), played in 4-bar blocks A B A C over a 16-bar phrase
+        // (C = the surprise, borrowed from the neighbouring moment), with a variation on every bar that the music
+        // drives: bar 1 straight, bar 2 the other way, bar 3 colours turned, bar 4 the fill into the next phrase
+        // (double speed, locked to the beat). On slow tracks the variation comes every half bar (never 3 s the same).
+        let unit = 4 * period <= 3 ? 4 : 2
+        let secUnit = max(0, beatIdx - s.sectionStartBeat) / unit
+        let secBar = secUnit * unit / 4, block = secBar / 4
+        if s.section != lastSection || s.trackID != occTrack {
+            if s.trackID != occTrack { occTrack = s.trackID; occurrences = [:] }
+            if s.section != lastSection { occurrences[s.section, default: -1] += 1; lastSection = s.section }
         }
-        if slot != slotNo || s.section != slotSection {     // drawn once per slot, never what is playing now
-            let now = key.section == s.section ? pool.firstIndex { $0.0 == key.anim } : nil
-            slotPick = raw(slot, not: now.map { [$0] } ?? []); slotNo = slot; slotSection = s.section
+        let occ = occurrences[s.section] ?? 0
+        let pool = Self.pool(s.section), ownCount = Self.anims(s.section).count
+        func cue(_ i: Int, from range: Range<Int>, not ex: Int = -1) -> Int {
+            let ids = range.filter { $0 != ex }
+            guard !ids.isEmpty else { return range.lowerBound }
+            let total = ids.reduce(0) { $0 + pool[$1].1 }
+            var r = Int(mix64(UInt64(s.trackSeed) &* 0x9E37_79B9 &+ UInt64(i) &+ UInt64(s.section.hashValue & 0xFFFF) << 20) % UInt64(total))
+            for j in ids { r -= pool[j].1; if r < 0 { return j } }
+            return ids[0]
         }
-        var variant = slotPick
-        var twist = Int(mix64(UInt64(bitPattern: Int64(slot)) &* 0xD6E8_FEB8_6659_FD93 &+ UInt64(s.trackSeed)) % 64)
-        if s.section == .buildup || s.section == .silence { twist &= 1 }                 // a build keeps its own arc
-        if [.intro, .breakdown].contains(s.section) { twist &= ~(8 | 16) }               // calm: no beat lock, no flash
-        if s.drive > 0.6, [.verse, .chorus, .drop].contains(s.section), slot % 3 == 0 { twist |= 64 }
-        // Strips playing against each other, changed every phrase: 0 together, 1 odd strips reversed, 2 staggered,
-        // 3 reversed + staggered, 4 middle strip mirrored half a bar late. Together for the first phrase of a drop (unity hits).
-        let desync = s.section == .drop && sectionBeats < 32 ? 0
-            : Int(mix64(UInt64(s.trackSeed) &+ UInt64(phraseIdx) &* 0xA24B_AED4_963E_E407) % 5)
-        if [.verse, .chorus].contains(s.section), sectionBeats > 32, slot % 16 == 15 { variant = -1 }   // a short breather
+        let cueA = cue(0, from: 0..<ownCount), cueB = cue(1, from: 0..<ownCount, not: cueA)
+        let cueC = pool.count > ownCount ? cue(2, from: ownCount..<pool.count) : cue(2, from: 0..<ownCount, not: cueA)
+        var variant = [cueA, cueB, cueA, cueC][block % 4]
+        let calm = [.intro, .breakdown, .silence].contains(s.section)
+        var twist = 0
+        if s.section != .buildup {
+            switch secUnit % 4 {
+            case 1: twist = 1                                   // the other way
+            case 2: twist = 32                                  // colours turned
+            case 3: twist = calm ? 1 | 32 : 2 | 8               // the fill: double speed, on the beat
+            default: break
+            }
+            if occ > 0, !calm { twist |= 16 }                   // back again: same cue, a flash on every 1 on top
+        }
+        if s.drive > 0.6, [.verse, .chorus, .drop].contains(s.section), block % 2 == 0 { twist |= 64 }   // kick copying
+        // Strips playing against each other, per block: together, odd strips reversed, staggered, middle strip mirrored.
+        // Together for the first 8 bars of a drop (unity hits).
+        let desync = s.section == .drop && sectionBeats < 32 ? 0 : [0, 1, 2, 4][(block + s.trackSeed) % 4]
         if let k = manual.scene { variant = min(max(0, k), Self.anims(s.section).count - 1); twist = 0 }
         updateLook(s, t: t)
 
@@ -328,7 +341,7 @@ public final class ShowEngine {
 
         // Scene cross-fades (hard cut into a drop, like a real show)
         let newKey = SceneKey(section: s.section, variant: variant, anim: variant >= 0 ? pool[variant].0 : .pool, twist: twist)
-        info.scene = variant < 0 ? "breather" : "\(newKey.anim)"
+        info.scene = "\(newKey.anim)/\(twist)"
         if newKey != key {
             prevKey = key; key = newKey
             transitionStart = s.section == .drop ? -10 : t
@@ -548,7 +561,7 @@ public final class ShowEngine {
     }
 
     /// What each moment can play, with weights: its own scenes first (moving ones favoured over the fixed / flashing
-    /// ones), then moving scenes borrowed from the other moments, to surprise.
+    /// ones), then the surprise scenes borrowed from the neighbouring moment.
     static func pool(_ s: Section) -> [(Anim, Int)] {
         let own = anims(s).map { a -> (Anim, Int) in
             switch a {
@@ -557,12 +570,11 @@ public final class ShowEngine {
             default: (a, 3)
             }
         }
-        let borrowed: [Anim] = switch s {
-        case .silence, .buildup: []
-        case .intro, .breakdown: [.comet, .wave, .snake, .ripple]
-        case .verse: [.wave2, .spiral, .converge, .mirrorBeam, .sweep, .snakeFast, .zipper, .plasma, .aurora, .drift]
-        case .chorus: [.comet, .snake, .rain, .bounce, .ripple, .sweep, .burst, .zipper, .snakeFast, .shock, .rainFast, .plasma, .aurora]
-        case .drop: [.spiral, .wave2, .converge, .mirrorBeam, .comet, .snake, .rain, .bounce]
+        let borrowed: [Anim] = switch s {      // only from the neighbouring moment: a chorus never looks like a drop
+        case .silence, .buildup, .drop: []
+        case .intro, .breakdown: [.wave, .comet]
+        case .verse: [.wave2, .spiral, .converge, .mirrorBeam]
+        case .chorus: [.comet, .snake, .rain, .ripple]
         }
         return own + borrowed.map { ($0, 2) }
     }
@@ -615,7 +627,7 @@ public final class ShowEngine {
         var c = c0, p = p0
         let tw = key.twist
         if tw & 1 != 0 { p.h = 1 - p.h; p.u = 1 - p.u }
-        let speed = [1, 2, 1.5, 0.5][(tw >> 1) & 3] * ([.intro, .breakdown].contains(key.section) ? 0.5 : 1)
+        let speed = [1, 2, 1.5, 0.5][(tw >> 1) & 3]
         if speed != 1 { c.mb *= speed }
         if speed == 2 {     // shapes driven by the beat phase run twice per beat
             c.phase = frac(Double(c.phase) * 2); c.pulse = Float(exp(-Double(c.phase) * c.period / 0.3))

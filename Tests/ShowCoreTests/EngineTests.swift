@@ -181,20 +181,21 @@ final class EngineTests: XCTestCase {
             var s = MusicState(); s.bpm = 145; s.period = 60 / 145; s.level = 0.9; s.section = .chorus; s.sectionStart = -100
             s.style = style; s.kickDensity = 1; s.kickStrength = 1
             var lit = [Float]()
-            for f in 0..<180 {
+            for f in 0..<1800 {     // 30 s: every 4-bar block of the phrase plan
                 let t = 10 + Double(f) / 60
                 s.beatCount = Int(t / s.period); s.beatTime = Double(s.beatCount) * s.period; s.lastKick = s.beatTime
                 let c = e.render(s, at: t)
                 lit.append(c.reduce(0) { $0 + max($1.x, $1.y, $1.z) } / Float(c.count))
             }
-            let w = lit.suffix(120)
+            let w = lit.suffix(1680)
             return Float(w.filter { $0 < 0.02 }.count) / Float(w.count)
         }
         XCTAssertGreaterThan(darkShare(style: "Trance / Hard"), 0.1, "black between kicks")
         XCTAssertLessThan(darkShare(style: "House"), 0.05, "normal scenes keep some light")
     }
 
-    /// No animation runs more than 3 s: a new one (often borrowed from another moment) every bar or two, never twice in a row.
+    /// Something visibly changes at least every 3 s (a bar's variation or the next 4-bar scene), and the scenes follow
+    /// a phrase plan: the same cue comes back for the same moment.
     func testScenesChangeWithinThreeSeconds() {
         var z = Zone(); z.ledCount = 60; z.host = "x"
         for (bpm, sec) in [(128.0, Section.chorus), (70, .verse), (174, .drop), (100, .breakdown)] {
@@ -213,6 +214,7 @@ final class EngineTests: XCTestCase {
             }
             XCTAssertLessThanOrEqual(longest, 3.05, "\(sec) at \(bpm) BPM")
             XCTAssertGreaterThan(seen.count, 8, "\(sec): a varied mix")
+            XCTAssertLessThan(Set(seen.map { $0.split(separator: "/")[0] }).count, 5, "\(sec): a few scenes, not a random mix")
         }
     }
 

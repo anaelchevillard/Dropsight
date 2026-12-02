@@ -40,7 +40,7 @@ extension MusicAnalyzer {
         let slot = ((state.beatCount - 1) % 4 + 4) % 4
         for i in 0..<4 { slots[i] *= 0.98 }
         slots[slot] += chordChange * 1.5 + (state.time - state.lastCrash < state.period ? 1 : 0) - (snareHit ? 0.3 : 0)
-        if state.time >= neuralUntil, let m = slots.indices.max(by: { slots[$0] < slots[$1] }), slots[m] > 0 { state.downbeat = m }
+        if let m = slots.indices.max(by: { slots[$0] < slots[$1] }), slots[m] > 0 { state.downbeat = m }
 
         if !silent, state.section != .drop, state.section != .buildup {   // a build's rising energy is not the new normal
             refE = refE == 0 ? e : refE + (e - refE) / 64
@@ -111,11 +111,20 @@ extension MusicAnalyzer {
             state.dropETA = .infinity
         }
 
+        // What the crowd hears as the drop: the kick + bass back in full after 4+ bars without it (whatever the
+        // section was called meanwhile: a build is often heard as a verse until its last bars)
+        let span = Array(beatB.suffix(17).dropLast())
+        let spanPeak = beatPB.suffix(17).dropLast().max() ?? 0     // a kick alone in the build peaks in the bass band too
+        if s != .drop, refBMain > 0, span.count == 16, mean(span) < refBMain * 0.6, shortB > refBMain * 0.85 * dropBias,
+           shortB > spanPeak * 1.15,
+           t - state.lastKick < 0.1, t - lastDropEnd > 8 * state.period, t - state.lastFakeDrop > 8 * state.period {
+            return startDrop(at: state.lastKick)
+        }
         // A drop only exists after tension: kicks coming back after a 1-bar gap or in a DJ blend are not drops
         guard isTension(s), tensionBeats >= 8, beatPE.count >= 8, t - lastDropEnd > 4 * state.period else { return }
         // Compare to the previous *peaks*, so regular kicks never look like a drop
         let base = beatPE.suffix(8).max() ?? 0, baseB = beatPB.suffix(8).max() ?? 0
-        let bassBack = refBMain > 0 ? shortB > refBMain * 0.6 : true
+        let bassBack = refBMain > 0 ? shortB > refBMain * 0.8 : true
         if shortE > base * 1.4 * dropBias, shortB > baseB * 1.6 * dropBias, bassBack, shortE > refE * 0.8 {
             let k = ((t - state.beatTime) / state.period).rounded()
             let tb = state.beatTime + k * state.period

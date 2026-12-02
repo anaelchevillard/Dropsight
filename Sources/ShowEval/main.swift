@@ -16,13 +16,21 @@ let args = CommandLine.arguments
 
 // `ShowEval --trace <audio>...`: what the live analyzer sees, section by section (no labels needed).
 if args.count >= 3, args[1] == "--trace" {
-    for path in args.dropFirst(2) {
+    let net = args.contains("--ia") ? BeatThis() : nil
+    for path in args.dropFirst(2) where !path.hasPrefix("--") {
         guard let audio = try? AudioFile.mono(url: URL(fileURLWithPath: path)) else { print(path, "illisible"); continue }
         let a = MusicAnalyzer(sampleRate: audio.sampleRate)
+        let follower = net.map { NeuralFollower(net: $0, sampleRate: audio.sampleRate) }
+        let every = Int(2 * audio.sampleRate) / 512
         var prev = a.state, i = 0, line = ""
         var maxTransition: Float = 0
         while i < audio.samples.count {
-            a.process(Array(audio.samples[i..<min(i + 512, audio.samples.count)]))
+            let chunk = Array(audio.samples[i..<min(i + 512, audio.samples.count)])
+            a.process(chunk)
+            if let f = follower {
+                f.push(chunk)
+                if (i / 512) % every == 0, let g = f.grid(window: f.snapshot(), endTime: a.state.time) { a.applyGrid(g) }
+            }
             let s = a.state
             maxTransition = max(maxTransition, s.transition)
             if s.section != prev.section { line += String(format: " %.0f %@", s.time, s.section.rawValue) }
@@ -65,10 +73,17 @@ func match(_ det: [Double], _ ref: [Double], tol: Double) -> (tp: Int, fp: Int, 
 /// Drop starts, build-up starts and track changes as the live analyzer shows them.
 func events(_ samples: [Float], _ sampleRate: Double) -> (drops: [Double], builds: [Double], tracks: [Double]) {
     let a = MusicAnalyzer(sampleRate: sampleRate)
+    let follower = neural.map { NeuralFollower(net: $0, sampleRate: sampleRate) }
+    let every = Int(2 * sampleRate) / 512
     var drops: [Double] = [], builds: [Double] = [], tracks: [Double] = []
     var prev = a.state, i = 0
     while i < samples.count {
-        a.process(Array(samples[i..<min(i + 512, samples.count)]))
+        let chunk = Array(samples[i..<min(i + 512, samples.count)])
+        a.process(chunk)
+        if let f = follower {
+            f.push(chunk)
+            if (i / 512) % every == 0, let g = f.grid(window: f.snapshot(), endTime: a.state.time) { a.applyGrid(g) }
+        }
         let s = a.state
         if s.section != prev.section, s.section == .drop { drops.append(s.sectionStart) }
         if s.section != prev.section, s.section == .buildup { builds.append(s.sectionStart) }

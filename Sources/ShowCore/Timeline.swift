@@ -31,7 +31,7 @@ public struct Timeline {
             a.vocals = vocalsAt(a.state.time)
             a.process(Array(samples[i..<min(i + hopN, samples.count)]))
             anchor()
-            states.append(a.state)
+            states.append(a.output)
             i += hopN
             if states.count % 2000 == 0 { progress(0.5 + 0.5 * Double(i) / Double(samples.count)) }
         }
@@ -126,13 +126,14 @@ public enum BeatEval {
                 f.push(chunk)
                 if (i / 512) % (every / 512) == 0, let g = f.grid(window: f.snapshot(), endTime: a.state.time) { a.applyGrid(g) }
             }
-            if a.state.beatCount != lastCount, a.state.bpm > 0 {
-                beats.append(a.state.beatTime)
-                if a.state.beatInBar == 0 { downs.append(a.state.beatTime) }
+            let o = a.output
+            if o.beatCount != lastCount, o.bpm > 0 {
+                beats.append(o.beatTime)
+                if o.beatInBar == 0 { downs.append(o.beatTime) }
             }
-            lastCount = a.state.beatCount
+            lastCount = o.beatCount
             i += 512
         }
-        return (beats, downs, a.state.bpm)
+        return (beats, downs, a.output.bpm)
     }
 }

@@ -5,8 +5,6 @@ extension MusicAnalyzer {
     // MARK: - Tempo
 
     func estimateTempo() {
-        // the neural grid stopped coming (ambient passage, no steady pulse): our own tracking takes over again
-        if phaseLocked, state.tempoSource == "IA", state.time >= lockUntil { phaseLocked = false; state.tempoSource = "Auto" }
         let L = odf.count
         guard L >= 300 else { return }
         let m = mean(odf)

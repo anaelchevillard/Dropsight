@@ -215,7 +215,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
             st = tl.state(at: t)
             if !p.isPlaying { st.section = .silence }
         } else {
-            st = analyzer.state
+            st = analyzer.output
             if now - syncWall > 1 { st.section = .silence }   // app paused: no more buffers
             t = syncT + (now - syncWall) + latency
         }
@@ -365,7 +365,7 @@ final class VocalDetector: NSObject, SNResultsObserving {
 
 // MARK: - Session recording (to tune the analysis on real tracks)
 
-/// Session log (.jsonl). Live sessions also keep the audio (.m4a) and the desk feedback as `.labels`
+/// Session log (.jsonl). Live sessions also keep the audio (.caf) and the desk feedback as `.labels`
 /// (`<seconds> drop|notdrop`), so `ShowEval` can score the detection on real sets.
 final class SessionRecorder {
     private let fh: FileHandle?
@@ -378,9 +378,11 @@ final class SessionRecorder {
         self.init()
         let base = url.deletingPathExtension()
         let fmt = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 1)!
-        let aac: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: sr, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96000]
-        // CAF stays readable even if the app is killed mid-recording (an .m4a needs closing to be readable)
-        file = try? AVAudioFile(forWriting: base.appendingPathExtension("caf"), settings: aac,
+        // 16-bit PCM CAF: readable even if the app is quit mid-recording (AAC in CAF or .m4a needs closing:
+        // every session recorded that way was lost). ~350 MB per hour at 48 kHz.
+        let pcm: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sr, AVNumberOfChannelsKey: 1,
+                                  AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+        file = try? AVAudioFile(forWriting: base.appendingPathExtension("caf"), settings: pcm,
                                 commonFormat: .pcmFormatFloat32, interleaved: false)
         format = fmt
         let l = base.appendingPathExtension("labels")
@@ -390,7 +392,7 @@ final class SessionRecorder {
 
     private let encoder = DispatchQueue(label: "session-audio", qos: .utility)
 
-    /// AAC encoding runs off the show queue so a slow encoder never delays a light frame.
+    /// Disk writes run off the show queue so a slow encoder never delays a light frame.
     func audio(_ samples: [Float]) {
         guard let file, let format, !samples.isEmpty,
               let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }

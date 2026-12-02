@@ -331,7 +331,7 @@ struct AnalysisTab: View {
                 }
                 Text("« DROP ! » quand un drop est raté et « Pas un drop » quand il est détecté à tort : l'app ajuste ses seuils.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("Les sessions live gardent aussi l'audio (.m4a) et tes « DROP ! » / « Pas un drop » (.labels) : `swift run -c release ShowEval <dossier>` mesure la détection sur tes vrais sets.")
+                Text("Les sessions live gardent aussi l'audio (.caf) et tes « DROP ! » / « Pas un drop » (.labels) : `swift run -c release ShowEval <dossier>` mesure la détection sur tes vrais sets.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Ouvrir le journal de l'app") { NSWorkspace.shared.activateFileViewerSelecting([ShowController.logURL]) }
                 Button("Ouvrir le dossier des sessions") {
