@@ -5,6 +5,7 @@ Thanks for helping! Bug reports, light scenes, translations and analysis improve
 ## Before you start
 
 - Build with `./build-app.sh` (Xcode 26+), run the tests with `swift test`. Both must pass before a pull request.
+- `build-app.sh` signs with a stable local certificate kept in `.signing/`, so macOS keeps the app's permissions between builds. To distribute: `SIGN_IDENTITY="Developer ID Application: …" NOTARY_PROFILE=… ./build-app.sh` signs with a Developer ID and notarises.
 - For a bigger change (a new output, a new analysis step), open an issue first so we can agree on the approach.
 - Contributions written with AI tools are welcome, as the app itself was. You are responsible for what you submit: read it, test it, and try it on real lights when it changes what they do.
 
