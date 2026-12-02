@@ -100,7 +100,7 @@ final class AudioTap {
         let outDevice = try AudioObjectID(kAudioObjectSystemObject).read(kAudioHardwarePropertyDefaultSystemOutputDevice, AudioObjectID(0))
         guard let outUID = outDevice.readString(kAudioDevicePropertyDeviceUID) else { throw ShowError("Sortie audio introuvable") }
         let agg: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "wLED Music Show Tap",
+            kAudioAggregateDeviceNameKey: "Dropsight Tap",
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
             kAudioAggregateDeviceMainSubDeviceKey: outUID,
             kAudioAggregateDeviceIsPrivateKey: true,

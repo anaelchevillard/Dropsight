@@ -92,10 +92,10 @@ final class MIDIInput {
     init(onNote: @escaping (Int) -> Void, onClockBeat: @escaping (Double, Double) -> Void) {
         self.onNote = onNote
         self.onClockBeat = onClockBeat
-        MIDIClientCreateWithBlock("wLED Music Show" as CFString, &client) { [weak self] n in
+        MIDIClientCreateWithBlock("Dropsight" as CFString, &client) { [weak self] n in
             if n.pointee.messageID == .msgSetupChanged { DispatchQueue.main.async { self?.connectAll() } }
         }
-        MIDIInputPortCreateWithProtocol(client, "wLED Music Show In" as CFString, ._1_0, &port) { [weak self] list, _ in
+        MIDIInputPortCreateWithProtocol(client, "Dropsight In" as CFString, ._1_0, &port) { [weak self] list, _ in
             // Parse on the CoreMIDI thread, handle on main (all state lives on main)
             var events: [(UInt32, Double)] = []
             for packet in list.unsafeSequence() {

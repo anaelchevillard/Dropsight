@@ -1,13 +1,13 @@
 #!/bin/sh
-# Builds "build/wLED Music Show.app".
+# Builds "build/Dropsight.app".
 # Signing: SIGN_IDENTITY (e.g. "Developer ID Application: …") if set, + notarization when NOTARY_PROFILE is set.
 # Otherwise a stable self-signed identity kept in .signing/ — macOS then remembers the audio
 # permission across rebuilds (an ad-hoc signature changes at every build, so TCC asks again).
 set -eu
 cd "$(dirname "$0")"
 ROOT="$(pwd)"
-NAME="wLED Music Show"
-DEV_CN="wLED Music Show Dev"
+NAME="Dropsight"
+DEV_CN="wLED Music Show Dev"   # old name kept: a new signing identity would make macOS ask for the audio permission again
 KC="$ROOT/.signing/dev.keychain-db"
 KC_PW="wledshow-dev"   # protects only this local throwaway keychain
 

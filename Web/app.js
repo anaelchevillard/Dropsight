@@ -1,4 +1,4 @@
-// Control page of wLED Music Show. The app does all the work: this page shows its state (polled ~15 times a second)
+// Control page of Dropsight. The app does all the work: this page shows its state (polled ~15 times a second)
 // and sends commands. No logic of its own, so a phone on the Wi-Fi shows exactly what the Mac shows.
 // This file: tabs, the live tab and what every tab shares. setup.js: room, devices, library, analysis, settings.
 "use strict";

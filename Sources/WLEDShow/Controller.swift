@@ -63,10 +63,10 @@ final class ShowController: ObservableObject {
     @Published var nowPlaying = ""
     private let player = NowPlaying()
 
-    /// ~/Library/Logs/wLED Music Show.log: what the app told the user, to understand a problem after a party.
+    /// ~/Library/Logs/Dropsight.log: what the app told the user, to understand a problem after a party.
     /// Crashes themselves are in ~/Library/Logs/DiagnosticReports (written by macOS).
     static let logURL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Logs/wLED Music Show.log")
+        .appendingPathComponent("Logs/Dropsight.log")
 
     static func log(_ line: String) {
         let text = "\(ISO8601DateFormatter().string(from: Date())) \(line)\n"
@@ -311,7 +311,7 @@ final class ShowController: ObservableObject {
         // (A few silent seconds once sound came through are just a pause: no warning.)
         if s.silentInput > 8, !s.heard, !warnedSilence, source != "file", apps.contains(where: \.playing) {
             warnedSilence = true
-            status = tr("Aucun son reçu : autorise wLED Music Show dans Réglages Système › Confidentialité › Enregistrement audio.")
+            status = tr("Aucun son reçu : autorise Dropsight dans Réglages Système › Confidentialité › Enregistrement audio.")
             showOnboarding = true
         }
     }

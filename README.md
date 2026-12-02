@@ -1,11 +1,11 @@
-# wLED Music Show
+# Dropsight
 
 App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au choix, ou un fichier analysé à l'avance), l'analyse en temps réel et transforme la pièce en show de concert sur des contrôleurs [WLED](https://kno.wled.ge) et des projecteurs DMX.
 
 ## Lancer
 
 ```bash
-./build-app.sh && open "build/wLED Music Show.app"
+./build-app.sh && open "build/Dropsight.app"
 ```
 
 - **Autorisations** : seulement « Enregistrement audio » (plus d'enregistrement d'écran), « Réseau local », et le micro pour la calibration. Le script signe l'app avec un certificat local stable (`.signing/`, ignoré par git) : macOS garde les autorisations d'une compilation à l'autre.
@@ -100,7 +100,7 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
 - Faders Intensité / Obscurité / Strobe, pilotables par les potards MIDI (apprentissage). Ambiances en un clic : Apéro, Soirée, After, Festival.
 - Vue du plafond (de dessus, floutée en mode diffuseur), **set de démo** intégré pour essayer sans musique.
 - Réseau surveillé toutes les 5 s (latence, Wi-Fi, limite de courant ABL du WLED) ; 30 images/s si le Wi-Fi est lent ; à l'arrêt, les LEDs sont rendues à WLED tout de suite (ou éteintes).
-- Sessions live : audio (.caf, lisible même si l'app est quittée en cours) + tes « DROP ! » / « Pas un drop » (.labels) pour mesurer la détection avec `ShowEval`. Journal : `~/Library/Logs/wLED Music Show.log`.
+- Sessions live : audio (.caf, lisible même si l'app est quittée en cours) + tes « DROP ! » / « Pas un drop » (.labels) pour mesurer la détection avec `ShowEval`. Journal : `~/Library/Logs/Dropsight.log`.
 - MIDI : pads avec apprentissage, horloge MIDI pour se caler sur un logiciel DJ.
 - **Ableton Link** (SDK d'Ableton, licence GPL v2+, dans `Vendor/AbletonLink`) : quand rekordbox (bouton LINK en mode Performance), Serato ou Ableton est sur la même session, les lumières suivent leur tempo, leurs temps et le « 1 » de la mesure (source du tempo affichée « Link »). L'app écoute seulement, elle ne change jamais le tempo. L'IA de tempo se met en pause ; le tap tempo et l'horloge MIDI restent prioritaires. Réglage dans Réglages › Synchro. Si tu distribues l'app, la GPL impose de fournir le code source.
 - OSC (port 9000).

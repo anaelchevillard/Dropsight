@@ -8,7 +8,7 @@ struct WLEDShowApp: App {
     init() { NSApplication.shared.setActivationPolicy(.regular) }   // needed when launched via `swift run`
 
     var body: some Scene {
-        WindowGroup("wLED Music Show", id: "main") {
+        WindowGroup("Dropsight", id: "main") {
             MainView().environmentObject(c).frame(minWidth: 960, minHeight: 640)
         }
         MenuBarExtra {
@@ -55,7 +55,7 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(tr("Bienvenue dans wLED Music Show")).font(.title.bold())
+            Text(tr("Bienvenue dans Dropsight")).font(.title.bold())
             step("waveform", "Audio du Mac",
                  "Au premier lancement du show, macOS demande l'autorisation d'enregistrer l'audio. Elle ne concerne que le son (pas l'écran) et n'est demandée qu'une fois.",
                  "Privacy_AudioCapture")

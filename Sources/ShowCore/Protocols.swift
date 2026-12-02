@@ -52,7 +52,7 @@ public enum ArtNet {
 public enum SACN {
     public static let port: UInt16 = 5568
 
-    public static func dmx(universe: Int, sequence: UInt8, data: [UInt8], cid: UUID, source: String = "wLED Music Show") -> Data {
+    public static func dmx(universe: Int, sequence: UInt8, data: [UInt8], cid: UUID, source: String = "Dropsight") -> Data {
         func u16(_ v: Int) -> [UInt8] { [UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)] }
         var d = Data()
         // Root layer
