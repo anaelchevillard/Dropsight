@@ -11,8 +11,18 @@ public struct Timeline {
                                progress: (Double) -> Void = { _ in }) -> Timeline {
         let a = MusicAnalyzer(sampleRate: sampleRate)
         let hopN = 512
-        stride(from: 0, to: samples.count, by: 8192).forEach { a.process(Array(samples[$0..<min($0 + 8192, samples.count)])) }
+        // Beat This! on the whole track (with hindsight): its beats re-anchor the analyzer's grid every second
+        let nb = BeatThis().map { $0.track(samples: BeatThis.resample(samples, from: sampleRate)) }
+        progress(0.1)
+        var nextGrid = 0.0
+        func anchor() {
+            guard let nb, a.state.time >= nextGrid else { return }
+            nextGrid = a.state.time + 1
+            if let g = BeatGrid.fit(beats: nb.beats, downbeats: nb.downbeats, from: a.state.time - 8, to: a.state.time + 4) { a.applyGrid(g) }
+        }
+        stride(from: 0, to: samples.count, by: 8192).forEach { a.process(Array(samples[$0..<min($0 + 8192, samples.count)])); anchor() }
         progress(0.5)
+        nextGrid = 0
         a.rewind()
         var states: [MusicState] = []
         states.reserveCapacity(samples.count / hopN + 1)
@@ -20,6 +30,7 @@ public struct Timeline {
         while i < samples.count {
             a.vocals = vocalsAt(a.state.time)
             a.process(Array(samples[i..<min(i + hopN, samples.count)]))
+            anchor()
             states.append(a.state)
             i += hopN
             if states.count % 2000 == 0 { progress(0.5 + 0.5 * Double(i) / Double(samples.count)) }
@@ -101,12 +112,20 @@ public enum BeatEval {
     }
 
     /// Runs the analyzer over a file and returns detected beat and downbeat times.
-    public static func track(samples: [Float], sampleRate: Double) -> (beats: [Double], downbeats: [Double], bpm: Double) {
+    /// With `neural`, simulates the live app: the model re-anchors the grid every 2 s from the last 30 s heard.
+    public static func track(samples: [Float], sampleRate: Double, neural: BeatThis? = nil) -> (beats: [Double], downbeats: [Double], bpm: Double) {
         let a = MusicAnalyzer(sampleRate: sampleRate)
+        let follower = neural.map { NeuralFollower(net: $0, sampleRate: sampleRate) }
+        let every = Int(2 * sampleRate)
         var beats: [Double] = [], downs: [Double] = []
         var lastCount = 0, i = 0
         while i < samples.count {
-            a.process(Array(samples[i..<min(i + 512, samples.count)]))
+            let chunk = Array(samples[i..<min(i + 512, samples.count)])
+            a.process(chunk)
+            if let f = follower {
+                f.push(chunk)
+                if (i / 512) % (every / 512) == 0, let g = f.grid(window: f.snapshot(), endTime: a.state.time) { a.applyGrid(g) }
+            }
             if a.state.beatCount != lastCount, a.state.bpm > 0 {
                 beats.append(a.state.beatTime)
                 if a.state.beatInBar == 0 { downs.append(a.state.beatTime) }

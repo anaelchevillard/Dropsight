@@ -35,12 +35,15 @@ if args.count >= 3, args[1] == "--trace" {
     exit(0)
 }
 
-guard args.count == 2 else {
-    print("Usage: swift run -c release ShowEval <dossier>\n  audio (wav/aif/aiff/mp3/m4a/flac) + <nom>.beats (\"temps [position]\", position 1 = premier temps)\n"
+guard args.filter({ !$0.hasPrefix("--") }).count == 2 else {
+    print("Usage: swift run -c release ShowEval [--ia] <dossier>\n  audio (wav/aif/aiff/mp3/m4a/flac) + <nom>.beats (\"temps [position]\", position 1 = premier temps)\n"
         + "  et/ou <nom>.labels (\"secondes label\", label = drop | notdrop | buildup | break | track)")
     exit(1)
 }
-let folder = URL(fileURLWithPath: args[1])
+// `--ia`: the live analyzer re-anchored by the Beat This! model every 2 s, as in the app
+let neural = args.contains("--ia") ? BeatThis() : nil
+if args.contains("--ia"), neural == nil { print("Modèle Beat This! introuvable (Models/BeatThis.mlmodelc)"); exit(1) }
+let folder = URL(fileURLWithPath: args.dropFirst().first { !$0.hasPrefix("--") } ?? ".")
 let exts: Set<String> = ["wav", "aif", "aiff", "mp3", "m4a", "flac"]
 let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
     .filter { exts.contains($0.pathExtension.lowercased()) }
@@ -98,7 +101,7 @@ for url in files {
             if cols.count > 1, let pos = Double(cols[1]) { hasPos = true; if pos == 1 { refDowns.append(t) } }
         }
         if ref.count > 1 {
-            let r = BeatEval.track(samples: audio.samples, sampleRate: audio.sampleRate)
+            let r = BeatEval.track(samples: audio.samples, sampleRate: audio.sampleRate, neural: neural)
             let fb = BeatEval.fMeasure(estimated: r.beats, reference: ref)
             let fd = hasPos ? BeatEval.fMeasure(estimated: r.downbeats, reference: refDowns) : nil
             let ibi = zip(ref.dropFirst(), ref).map { $0 - $1 }.sorted()

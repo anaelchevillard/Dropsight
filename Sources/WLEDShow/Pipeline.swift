@@ -35,6 +35,11 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
     private var zeroSince: Double?
     private var calibration: [Double]?
     private var lastLoud = 0.0
+    // Beat This! model: re-anchors the live beat grid every 2 s from the last 30 s heard, on its own queue
+    private static let net = BeatThis()
+    private var follower: NeuralFollower?
+    private let neuralQ = DispatchQueue(label: "neural-beats", qos: .userInitiated)
+    private var neuralBusy = false, lastNeural = -10.0
     private let signposter = OSSignposter(subsystem: "com.wledmusicshow.app", category: "show")
     private let onUpdate: (Snapshot) -> Void
 
@@ -94,6 +99,9 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         q.sync {
             analyzer = MusicAnalyzer(sampleRate: sr)
             analyzer.dropBias = dropBias
+            follower = Self.net.map { NeuralFollower(net: $0, sampleRate: sr) }
+            if Self.net == nil { DispatchQueue.main.async { ShowController.log("Modèle Beat This! introuvable : tempo sans IA") } }
+            neuralBusy = false; lastNeural = -10
             vocal = VocalDetector(sampleRate: sr) { [weak self] v in self?.q.async { self?.analyzer.vocals = v } }
             recorder = record ? SessionRecorder(audioSampleRate: sr) : nil
             syncWall = CACurrentMediaTime()
@@ -118,6 +126,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         tap.stop()
         q.sync {
             timer?.cancel(); timer = nil
+            follower = nil
             player?.stop(); player = nil
             recorder?.finish()
             timeline = nil; vocal = nil; recorder = nil; zeroSince = nil
@@ -173,6 +182,22 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         let id = signposter.beginInterval("analyze")
         analyzer.process(samples)
         signposter.endInterval("analyze", id)
+        if let f = follower {
+            f.push(samples)
+            let now = analyzer.state.time
+            if now - lastNeural >= 2, !neuralBusy {
+                neuralBusy = true; lastNeural = now
+                let w = f.snapshot(), a = analyzer
+                neuralQ.async { [weak self] in
+                    let g = f.grid(window: w, endTime: now)
+                    self?.q.async {
+                        guard let self else { return }
+                        if let g, a === self.analyzer { a.applyGrid(g) }
+                        self.neuralBusy = false
+                    }
+                }
+            }
+        }
         recorder?.audio(samples)
         vocal?.feed(samples)
         syncT = analyzer.state.time

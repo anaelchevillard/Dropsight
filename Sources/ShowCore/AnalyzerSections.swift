@@ -40,7 +40,7 @@ extension MusicAnalyzer {
         let slot = ((state.beatCount - 1) % 4 + 4) % 4
         for i in 0..<4 { slots[i] *= 0.98 }
         slots[slot] += chordChange * 1.5 + (state.time - state.lastCrash < state.period ? 1 : 0) - (snareHit ? 0.3 : 0)
-        if let m = slots.indices.max(by: { slots[$0] < slots[$1] }), slots[m] > 0 { state.downbeat = m }
+        if state.time >= neuralUntil, let m = slots.indices.max(by: { slots[$0] < slots[$1] }), slots[m] > 0 { state.downbeat = m }
 
         if !silent, state.section != .drop, state.section != .buildup {   // a build's rising energy is not the new normal
             refE = refE == 0 ? e : refE + (e - refE) / 64

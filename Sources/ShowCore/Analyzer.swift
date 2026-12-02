@@ -97,6 +97,7 @@ public final class MusicAnalyzer {
     var frames = 0, silentFrames = 0
     var bpmCandidate = 0.0, candidateHits = 0, octaveFactor = 1.0
     var lockUntil = -1.0, phaseLocked = false
+    var neuralUntil = -1.0     // the neural tracker's downbeat holds until then
     var taps: [Double] = []
     var lastSyntheticBeat = 0.0
 
@@ -212,6 +213,26 @@ public final class MusicAnalyzer {
         phaseLocked = true
     }
 
+    /// Beat grid from the neural tracker (`BeatThis`): sets the tempo, puts the grid on its beats and its "1",
+    /// and holds the analyzer's own tracking off for `hold` seconds (the next grid normally comes before).
+    public func applyGrid(_ g: BeatGrid, hold: Double = 6) {
+        guard g.period > 60.0 / 220, g.period < 60.0 / 50, state.time >= lockUntil || state.tempoSource == "IA" else { return }   // tap / MIDI win
+        state.period = g.period
+        state.bpm = 60 / g.period
+        let nb = g.beat + floor((state.time - g.beat) / g.period) * g.period     // latest grid beat up to now
+        let k = Int(((nb - state.beatTime) / g.period).rounded())
+        if k > 0 { state.beatCount += k }                                         // beats the old grid had not reached yet
+        state.beatTime = k < 0 ? nb + Double(-k) * g.period : nb                  // never replay a beat already counted
+        if let d = g.downbeat {
+            let kd = Int(((d - state.beatTime) / g.period).rounded())
+            state.downbeat = ((state.beatCount + kd) % 4 + 4) % 4
+            neuralUntil = state.time + hold
+        }
+        state.tempoSource = "IA"
+        lockUntil = state.time + hold
+        phaseLocked = true
+    }
+
     public func forceDrop() {
         if state.section != .drop && state.section != .buildup { dropBias = max(0.7, dropBias * 0.97) }
         startDrop(at: state.time, manual: true)
@@ -236,7 +257,7 @@ public final class MusicAnalyzer {
         prevLog = .init(repeating: 0, count: prevLog.count)
         hRing = .init(repeating: 0, count: hRing.count)
         slots = .init(repeating: 0, count: 4)
-        frames = 0; silentFrames = 0; everLoud = false; lastDropEnd = -100; lockUntil = -1
+        frames = 0; silentFrames = 0; everLoud = false; lastDropEnd = -100; lockUntil = -1; neuralUntil = -1; phaseLocked = false
         lufsRing.removeAll(); lufsSum = 0; plp.removeAll()
         state.trackID = 0; state.trackStartBeat = 0; state.transition = 0; novelHits = 0; tensionStart = 0
     }

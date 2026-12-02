@@ -36,6 +36,9 @@ APP="$TMP/$NAME.app"
 mkdir -p "$APP/Contents/MacOS"
 cp "$(swift build -c release --show-bin-path)/WLEDShow" "$APP/Contents/MacOS/"
 cp Info.plist "$APP/Contents/"
+# Beat This! neural beat tracker (Core ML), loaded from Contents/Resources
+mkdir -p "$APP/Contents/Resources"
+cp -R Models/BeatThis.mlmodelc "$APP/Contents/Resources/"
 xattr -cr "$APP"
 
 if [ -n "${SIGN_IDENTITY:-}" ]; then
