@@ -86,6 +86,9 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         }
     }
 
+    /// The player changed track (live mode): a new track for the analysis, same song = same seed.
+    func trackChanged(seed: Int, style: String?) { q.async { [self] in if timeline == nil { analyzer.trackChanged(seed: seed, style: style) } } }
+
     func setDropBias(_ b: Float) { q.async { [self] in analyzer.dropBias = b } }
 
     func feedback(_ event: String) { q.async { [self] in recorder?.event(event, analyzer.state) } }

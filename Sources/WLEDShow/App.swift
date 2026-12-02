@@ -78,6 +78,12 @@ struct ShowTab: View {
                     Slider(value: $c.gamma, in: 1...3, step: 0.1) { Text("Gamma \(c.gamma, specifier: "%.1f")") }
                     Slider(value: $c.darkness, in: 0...1) { Text("Obscurité") } minimumValueLabel: { Text("Pièce éclairée") } maximumValueLabel: { Text("Club dans le noir") }
                     Toggle("Blackout juste avant le drop", isOn: $c.blackoutBeforeDrop)
+                    Toggle("Ambiance de soirée : mêmes couleurs sur plusieurs morceaux", isOn: $c.nightTheme)
+                    Toggle("Reconnaître le morceau joué (Spotify / Musique)", isOn: $c.recognizeTrack)
+                    if c.recognizeTrack {
+                        Toggle("Chercher son genre en ligne (envoie titre et artiste à Deezer)", isOn: $c.trackGenreOnline)
+                        if !c.nowPlaying.isEmpty { Text(c.nowPlaying).font(.caption).foregroundStyle(.secondary) }
+                    }
                     Toggle("Éteindre les LEDs à l'arrêt (sinon WLED reprend son effet)", isOn: $c.turnOffOnStop)
                 }
                 SwiftUI.Section("Synchronisation") {

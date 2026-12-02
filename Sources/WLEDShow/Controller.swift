@@ -33,6 +33,9 @@ final class ShowController: ObservableObject {
     @AppStorage("customPalette") var customPaletteHex = "FF0080,FF6A00,FFD000,00E5FF" { didSet { apply() } }
     @AppStorage("useArtwork") var useArtwork = true { didSet { apply() } }
     @AppStorage("recordSessions") var recordSessions = false
+    @AppStorage("nightTheme") var nightTheme = true { didSet { apply() } }
+    @AppStorage("recognizeTrack") var recognizeTrack = false { didSet { updateNowPlaying() } }
+    @AppStorage("trackGenreOnline") var trackGenreOnline = false
     @AppStorage("oscEnabled") var oscEnabled = false { didSet { setupControls() } }
     @AppStorage("oscPort") var oscPort = 9000 { didSet { setupControls() } }
     @AppStorage("hotkeysEnabled") var hotkeysEnabled = true { didSet { setupControls() } }
@@ -43,6 +46,8 @@ final class ShowController: ObservableObject {
     // Runtime
     @Published var running = false
     @Published var status = "" { didSet { if !status.isEmpty { Self.log(status) } } }
+    @Published var nowPlaying = ""
+    private let player = NowPlaying()
 
     /// ~/Library/Logs/wLED Music Show.log: what the app told the user, to understand a problem after a party.
     /// Crashes themselves are in ~/Library/Logs/DiagnosticReports (written by macOS).
@@ -137,6 +142,7 @@ final class ShowController: ObservableObject {
         s.strobe = Float(strobeAmount)
         s.customPalette = useCustomPalette ? customPalette : nil
         s.artworkPalette = useArtwork && source == "file" ? track?.palette : nil
+        s.setTheme = nightTheme
         return s
     }
 
@@ -210,6 +216,7 @@ final class ShowController: ObservableObject {
                 try pipeline.startLive(appID: source.isEmpty ? nil : source, dropBias: Float(dropBias), record: recordSessions)
             }
             running = true
+            updateNowPlaying()
             monitorNetwork()
             warnedSilence = false
             status = "Show en cours"
@@ -227,10 +234,32 @@ final class ShowController: ObservableObject {
             Task { await WLEDInfo.setState(host: host, json) }
         }
         running = false
+        updateNowPlaying()
         status = "Show arrêté"
     }
 
     private func restart() async { stop(); await start() }
+
+    /// Live show + option on: follow the track playing in Spotify / Music (and look up its genre if allowed).
+    func updateNowPlaying() {
+        guard recognizeTrack, running, source != "file" else { player.stop(); nowPlaying = ""; return }
+        player.onChange = { [weak self] t in
+            guard let self else { return }
+            nowPlaying = "\(t.title) — \(t.artist)"
+            Self.log("Morceau : \(nowPlaying)")
+            // a stable seed (String.hashValue changes every launch): the same song gets the same cues every night
+            let seed = Int((t.title + t.artist).utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 } % 1000)
+            pipeline.trackChanged(seed: seed, style: nil)
+            guard trackGenreOnline else { return }
+            Task {
+                let style = await NowPlaying.style(of: t)
+                guard self.player.current == t, let style else { return }
+                self.nowPlaying = "\(t.title) — \(t.artist) · \(style)"
+                self.pipeline.trackChanged(seed: seed, style: style)
+            }
+        }
+        player.start()
+    }
 
     private func receive(_ s: Snapshot) {
         music = s.state

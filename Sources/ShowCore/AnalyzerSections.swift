@@ -300,6 +300,7 @@ extension MusicAnalyzer {
     }
 
     func newTrack() {
+        styleHint = nil
         state.trackID += 1
         state.trackStartBeat = state.beatCount
         state.trackSeed = Int.random(in: 0..<1000)

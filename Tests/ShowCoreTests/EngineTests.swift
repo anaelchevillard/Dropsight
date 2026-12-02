@@ -1,4 +1,5 @@
 import ShowCore
+import simd
 import XCTest
 
 final class EngineTests: XCTestCase {
@@ -195,13 +196,13 @@ final class EngineTests: XCTestCase {
         XCTAssertGreaterThan(hard, house * 1.5, "normal scenes keep more light (\(house))")
     }
 
-    /// Something visibly changes at least every 3 s (a bar's variation or the next 4-bar scene), and the scenes follow
-    /// a phrase plan: the same cue comes back for the same moment.
-    func testScenesChangeWithinThreeSeconds() {
+    /// The pace follows the energy: a calm passage holds one scene, a chorus moves every 4 bars, a drop every bar.
+    /// The same few cues come back (a plan, not a random mix).
+    func testPaceFollowsTheEnergy() {
         var z = Zone(); z.ledCount = 60; z.host = "x"
-        for (bpm, sec) in [(128.0, Section.chorus), (70, .verse), (174, .drop), (100, .breakdown)] {
+        for (bpm, sec, lo, hi) in [(100.0, Section.breakdown, 59.0, 61.0), (128, .chorus, 7.0, 7.6), (174, .drop, 1.0, 1.45)] {
             let e = ShowEngine(zones: z.split(into: 3))
-            var s = MusicState(); s.bpm = bpm; s.period = 60 / bpm; s.level = 0.8; s.section = sec
+            var s = MusicState(); s.bpm = bpm; s.period = 60 / bpm; s.level = 0.8; s.section = sec; s.mood = .euphoric
             s.sectionStart = -100; s.sectionStartBeat = -400
             var run = 0.0, longest = 0.0, last = "", seen = Set<String>()
             for f in 0..<(60 * 60) {
@@ -213,10 +214,35 @@ final class EngineTests: XCTestCase {
                 run = name == last ? run + 1.0 / 60 : 0; last = name
                 longest = max(longest, run)
             }
-            XCTAssertLessThanOrEqual(longest, 3.05, "\(sec) at \(bpm) BPM")
-            XCTAssertGreaterThanOrEqual(seen.count, 8, "\(sec): a varied mix")
+            XCTAssertTrue((lo...hi).contains(longest), "\(sec) at \(bpm) BPM: one look lasts \(longest) s")
             XCTAssertLessThan(Set(seen.map { $0.split(separator: "/")[0] }).count, 5, "\(sec): a few scenes, not a random mix")
         }
+    }
+
+    /// Night theme: the colours stay over several tracks, then change on a drop.
+    func testThemeKeptAcrossTracks() {
+        var z = Zone(); z.ledCount = 30
+        let e = ShowEngine(zones: [z])
+        e.settings.brightness = 1
+        var s = MusicState(); s.bpm = 128; s.period = 60 / 128; s.level = 0.8; s.section = .verse; s.style = "Techno"
+        func colour(track: Int, at t: Double, drop: Bool = false) -> RGB {
+            s.trackID = track; s.trackSeed = track * 7; s.trackStartBeat = 0
+            s.section = drop ? .drop : .verse; s.sectionStart = drop ? t - 0.5 : 0
+            var c = RGB.zero
+            for f in 0..<480 {     // 8 s for the colours to settle
+                let tt = t + Double(f) / 60
+                s.beatCount = Int(tt / s.period); s.beatTime = Double(s.beatCount) * s.period
+                let fr = e.render(s, at: tt)
+                c = fr.max { max($0.x, $0.y, $0.z) < max($1.x, $1.y, $1.z) }!
+            }
+            return c / max(c.x, c.y, c.z, 1e-3)
+        }
+        let first = colour(track: 0, at: 100)
+        let second = colour(track: 1, at: 200)
+        XCTAssertLessThan(simd_distance(first, second), 0.5, "same theme on the next track (\(first) \(second))")
+        _ = colour(track: 2, at: 300); _ = colour(track: 3, at: 400)
+        let changed = colour(track: 4, at: 500, drop: true)
+        XCTAssertGreaterThan(simd_distance(first, changed), 0.5, "a new theme after 3 tracks, on a drop (\(changed))")
     }
 
     func testStripEditing() {

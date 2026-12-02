@@ -51,5 +51,6 @@ extension MusicAnalyzer {
         case fourOnFloor > 0.5: "Pop / Dance"
         default: "Rock / Acoustique"
         }
+        if let styleHint { state.style = styleHint }
     }
 }

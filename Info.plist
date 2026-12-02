@@ -11,6 +11,7 @@
 	<key>LSMinimumSystemVersion</key><string>14.2</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSAudioCaptureUsageDescription</key><string>Écouter la musique jouée par le Mac pour synchroniser les lumières.</string>
+	<key>NSAppleEventsUsageDescription</key><string>Savoir quel morceau joue Spotify ou Musique, pour garder la même ambiance lumière à chaque fois.</string>
 	<key>NSMicrophoneUsageDescription</key><string>Calibrer automatiquement la latence entre le son et les lumières.</string>
 	<key>NSLocalNetworkUsageDescription</key><string>Trouver vos contrôleurs WLED et leur envoyer les couleurs du show.</string>
 	<key>NSBonjourServices</key><array><string>_wled._tcp</string></array>

@@ -122,6 +122,8 @@ public struct EngineSettings {
     public var dislikedLooks: Set<String> = []
     public var customPalette: [RGB]?
     public var artworkPalette: [RGB]?
+    /// Night theme: a few colours kept over several tracks (off = a new colour trio per track).
+    public var setTheme = true
     public init() {}
 }
 

@@ -162,6 +162,18 @@ final class ShowCoreTests: XCTestCase {
     }
 
     /// Long build with the kick going on and the bass filtered out, a riser and a snare roll on top.
+    /// The player's track change: a new track, the seed from the title, the genre's style kept over the analysis.
+    func testPlayerTrackChange() {
+        let s = render([Part(seconds: 20, kick: 0.9, bass: 0.4)])
+        let a = run(s) { _ in }
+        let id = a.state.trackID
+        a.trackChanged(seed: 42, style: "Techno")
+        XCTAssertEqual(a.state.trackID, id + 1)
+        XCTAssertEqual(a.state.trackSeed, 42)
+        a.process([Float](repeating: 0.01, count: 44100 * 3))
+        XCTAssertEqual(a.state.style, "Techno")
+    }
+
     func testLongBuildWithKick() {
         let s = render([Part(seconds: 20), Part(seconds: 30, kick: 0.8, bass: 0.08, hats: 0.15, roll: true, riser: 0.25),
                         Part(seconds: 10, kick: 0.9, bass: 0.4)])

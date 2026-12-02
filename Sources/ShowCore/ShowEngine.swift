@@ -110,6 +110,7 @@ public final class ShowEngine {
     private var lookStart = -10.0
     private var lookTrack = -1, lookShift = 0
     private var lookName = ""
+    private var themeIdx = -1, themeDue = false, tracksOnTheme = 0, lookFast = false
     private var forced: Section?, forcedAt = 0.0
     private var lastFlash = -1, lastHoldFlash = -1, flashLeft = 0, holdLeft = 0, longDrop = -1.0
     // "Mega drop": the one full-on, all-colours dazzle, kept for the biggest drop of a track and rare over the night
@@ -121,6 +122,26 @@ public final class ShowEngine {
     public init(zones: [Zone] = [Zone()]) { setZones(zones) }
 
     enum Family { case neon, candy, sunset, acid, ice, deep }
+
+    /// Families that fit the track's feel: techno → acid / ice / deep, chill → sunset / deep / candy, euphoric → neon / candy.
+    static func feel(_ s: MusicState) -> [Family] {
+        s.drive > 0.6 || s.style == "Techno" || s.style == "Trance / Hard" ? [.acid, .ice, .deep]
+            : (s.bpm > 0 && s.bpm < 100) || s.mood == .chill || s.mood == .melancholic ? [.sunset, .deep, .candy]
+            : s.mood == .euphoric ? [.neon, .candy, .sunset] : [.neon, .acid, .ice, .deep]
+    }
+
+    /// Night themes (club-rig style): one colour and its neighbours, white kept for the flashes.
+    static let themes: [(name: String, dom: RGB, acc: RGB, alt: RGB, family: Family)] = [
+        ("Rouge", hex(0xFF1000), hex(0xFF4000), hex(0xFF0030), .acid),
+        ("Ambre", hex(0xFF7A00), hex(0xFFB000), hex(0xFF4A00), .sunset),
+        ("Bleu nuit", hex(0x0028FF), hex(0x0080FF), hex(0x2A00FF), .deep),
+        ("Violet UV", hex(0x6A00FF), hex(0xB000FF), hex(0x3A00FF), .deep),
+        ("Magenta", hex(0xFF0080), hex(0xFF00D0), hex(0xFF1040), .neon),
+        ("Cyan glacé", hex(0x00D8FF), hex(0x0090FF), hex(0x00FFC8), .ice),
+        ("Vert acide", hex(0x40FF00), hex(0x00FF50), hex(0xA8FF00), .acid),
+        ("Rose & ambre", hex(0xFF2E88), hex(0xFF7A00), hex(0xFF5AC8), .candy),
+        ("Rouge & violet", hex(0xFF0020), hex(0x8000FF), hex(0xFF0060), .deep),
+    ]
 
     /// Festival looks: a saturated main colour, its complement / split-complement as accent, and a third colour
     /// for 3-colour scenes. No whites (white is the strobe), no red main colour (red is kept for drops).
@@ -214,13 +235,16 @@ public final class ShowEngine {
         let bar = max(0, beatIdx - s.downbeat) / 4
         let sectionBeats = Float(beatIdx - s.sectionStartBeat) + phase
         // Like a light operator busking the track: each moment of the track gets its cue (kept for the whole track, so
-        // the 2nd chorus looks like the 1st, only bigger), played in 4-bar blocks A B A C over a 16-bar phrase
-        // (C = the surprise, borrowed from the neighbouring moment), with a variation on every bar that the music
-        // drives: bar 1 straight, bar 2 the other way, bar 3 colours turned, bar 4 the fill into the next phrase
-        // (double speed, locked to the beat). On slow tracks the variation comes every half bar (never 3 s the same).
-        let unit = 4 * period <= 3 ? 4 : 2
-        let secUnit = max(0, beatIdx - s.sectionStartBeat) / unit
-        let secBar = secUnit * unit / 4, block = secBar / 4
+        // the 2nd chorus looks like the 1st), and how often it moves depends on the energy: calm = one scene held,
+        // groove = a slow variation every 8 bars, chorus = 8-bar blocks with a variation every 4, peak (a drop,
+        // a fast loud track) = 4-bar blocks A B A C and a variation every bar (half bar on slow tracks).
+        // C = the surprise, borrowed from the neighbouring moment. The contrast is the point: calm makes the peak hit.
+        let pace = Self.pace(s, sectionBeats: sectionBeats)
+        let (varyBars, blockBars) = pace < 0.25 ? (0, 0) : pace < 0.5 ? (8, 16) : pace < 0.75 ? (4, 8) : (1, 4)
+        let secBeats = max(0, beatIdx - s.sectionStartBeat)
+        let varyBeats = varyBars == 1 && 4 * period > 3 ? 2 : 4 * varyBars
+        let block = blockBars == 0 ? 0 : secBeats / (4 * blockBars)
+        let v = varyBeats == 0 ? 0 : secBeats / varyBeats
         if s.section != lastSection || s.trackID != occTrack {
             if s.trackID != occTrack { occTrack = s.trackID; occurrences = [:] }
             if s.section != lastSection { occurrences[s.section, default: -1] += 1; lastSection = s.section }
@@ -237,26 +261,24 @@ public final class ShowEngine {
         }
         let cueA = cue(0, from: 0..<ownCount), cueB = cue(1, from: 0..<ownCount, not: cueA)
         let cueC = pool.count > ownCount ? cue(2, from: ownCount..<pool.count) : cue(2, from: 0..<ownCount, not: cueA)
-        var variant = [cueA, cueB, cueA, cueC][block % 4]
-        let calm = [.intro, .breakdown, .silence].contains(s.section)
+        var variant = blockBars == 0 ? cueA : [cueA, cueB, cueA, cueC][block % 4]
         var twist = 0
-        if s.section != .buildup {
-            switch secUnit % 4 {
+        if s.section != .buildup, varyBeats > 0 {
+            switch varyBars > 4 ? (v % 2) * 1 : v % 4 {
             case 1: twist = 1                                   // the other way
             case 2: twist = 32                                  // colours turned
-            case 3: twist = calm ? 1 | 32 : 2 | 8               // the fill: double speed, on the beat
+            case 3: twist = 2 | 8                               // the fill into the next block: double speed, on the beat
             default: break
             }
-            if occ > 0, !calm { twist |= 16 }                   // back again: same cue, a flash on every 1 on top
+            if occ > 0, pace >= 0.5 { twist |= 16 }             // back again: same cue, a flash on every 1 on top
         }
-        if s.drive > 0.6, [.verse, .chorus, .drop].contains(s.section), block % 2 == 0 { twist |= 64 }   // kick copying
         // Strips playing against each other, per block: together, odd strips reversed, staggered, middle strip mirrored.
         // Together for the first 8 bars of a drop (unity hits).
         let desync = s.section == .drop && sectionBeats < 32 ? 0 : [0, 1, 2, 4][(block + s.trackSeed) % 4]
         if let k = manual.scene { variant = min(max(0, k), Self.anims(s.section).count - 1); twist = 0 }
         updateLook(s, t: t)
 
-        let lookK = Float(min(1, max(0, (t - lookStart) / 6)))      // 6 s for the new look to flow over the ceiling
+        let lookK = Float(min(1, max(0, (t - lookStart) / (lookFast ? 0.4 : 6))))   // 6 s to flow over the ceiling, or on the drop
         let to = palette(lookTarget, s, sectionBeats: sectionBeats), from = palette(lookFrom, s, sectionBeats: sectionBeats)
         let dom = to.dom, acc = to.acc
 
@@ -299,7 +321,7 @@ public final class ShowEngine {
         // Colour sequence main → accent → third → cold white; the build end stays cold white.
         // A white flash lasts one frame; a colour flash two, or the eye can't tell the colour.
         let flashIdx = Int((Double(beatIdx) + Double(phase)) * max(rate, 0.5))
-        let seq: [RGB] = buildEnd ? [coldWhite] : [dom, acc, to.alt, coldWhite].map { isRed($0) ? coldWhite : $0 }
+        let seq: [RGB] = (buildEnd ? [coldWhite] : settings.setTheme ? [dom, coldWhite] : [dom, acc, to.alt, coldWhite]).map { isRed($0) ? coldWhite : $0 }
         let strobeColor = seq[flashIdx % seq.count]
         if rate > 0, flashIdx != lastFlash { lastFlash = flashIdx; flashLeft = strobeColor == coldWhite ? 1 : 2 }
         let strobeOn = rate > 0 && flashLeft > 0
@@ -478,6 +500,29 @@ public final class ShowEngine {
             target = (p[0], p[1], p.count > 2 ? p[2] : p[1])
         } else if let p = settings.artworkPalette, p.count >= 2 {
             target = (p[0], p[1], p.count > 2 ? p[2] : p[1])
+        } else if settings.setTheme {
+            // Night theme: a few colours kept over several tracks, like a club rig. It only moves on after 3 tracks or
+            // when the music changes feel, and then at a key moment (the drop, or a minute into a track with no drop).
+            let skipped = manual.paletteShift != lookShift
+            if s.trackID < lookTrack, !skipped { lookTrack = s.trackID; return }   // analyzer restart: same music
+            if s.trackID != lookTrack, s.beatCount - s.trackStartBeat >= 16 || lookTrack == -1 {
+                if lookTrack != -1 { tracksOnTheme += 1 }
+                lookTrack = s.trackID
+                if themeIdx < 0 || tracksOnTheme >= 3 || !Self.feel(s).contains(Self.themes[themeIdx].family) { themeDue = true }
+            }
+            let moment = themeIdx < 0 || (s.section == .drop && s.time - s.sectionStart < 1) || s.beatCount - s.trackStartBeat > 128
+            guard skipped || (themeDue && moment && !(manual.lockLook && themeIdx >= 0)) else { return }
+            if skipped, themeIdx >= 0 { settings.dislikedLooks.insert("theme#\(themeIdx)") }
+            var pool = Self.themes.indices.filter { $0 != themeIdx && !settings.dislikedLooks.contains("theme#\($0)") }
+            if pool.isEmpty { pool = Self.themes.indices.filter { $0 != themeIdx } }
+            let fit = pool.filter { Self.feel(s).contains(Self.themes[$0].family) }
+            if !fit.isEmpty { pool = fit }
+            themeIdx = pool[((s.trackSeed + manual.paletteShift) % pool.count + pool.count) % pool.count]
+            themeDue = false; tracksOnTheme = 0
+            let th = Self.themes[themeIdx]
+            target = (th.dom, th.acc, th.alt)
+            lookName = th.name
+            lookFast = s.section == .drop          // changed on a drop: it lands with the hit
         } else {
             let established = s.beatCount - s.trackStartBeat >= 16 || lookTrack == -1
             let skipped = manual.paletteShift != lookShift
@@ -489,9 +534,7 @@ public final class ShowEngine {
             let fam = Self.palette
             let liked = fam.indices.filter { !settings.dislikedLooks.contains("look#\($0)") }
             var pool = liked.isEmpty ? Array(fam.indices) : liked
-            let theme: [Family] = s.drive > 0.6 || s.style == "Techno" ? [.acid, .ice, .deep]
-                : (s.bpm > 0 && s.bpm < 100) || s.mood == .chill || s.mood == .melancholic ? [.sunset, .deep, .candy]
-                : s.mood == .euphoric ? [.neon, .candy, .sunset] : [.neon, .acid, .ice, .deep]
+            let theme = Self.feel(s)
             let themed = pool.filter { theme.contains(fam[$0].3) }
             if !themed.isEmpty { pool = themed }
             // A new track never keeps the previous track's main colour
@@ -506,6 +549,7 @@ public final class ShowEngine {
         lookTrack = s.trackID
         lookShift = manual.paletteShift
         if target.dom != lookTarget.dom || target.acc != lookTarget.acc || target.alt != lookTarget.alt {
+            if !settings.setTheme { lookFast = false }
             lookFrom = lookTarget
             lookTarget = target
             lookStart = t
@@ -558,6 +602,21 @@ public final class ShowEngine {
         case .buildup: [.rise, .scanner, .ladder, .squeeze, .closing]
         case .drop: [.slam, .sweep, .burst, .zipper, .roll, .chase8, .snakeFast, .shock, .rainFast, .blocks]
         }
+    }
+
+    /// How busy the light should be, 0 (one scene held) ... 1 (changes every bar): the moment first, then how loud,
+    /// fast and chill the track is. The second half of a long drop eases off a little (contrast, tired eyes).
+    static func pace(_ s: MusicState, sectionBeats: Float) -> Float {
+        var p: Float = switch s.section {
+        case .silence, .intro, .breakdown: 0
+        case .verse: 0.35
+        case .chorus, .buildup: 0.55
+        case .drop: sectionBeats < 64 ? 0.9 : 0.7
+        }
+        p += (s.level - 0.6) * 0.3
+        if s.bpm > 0 { p += s.bpm >= 140 ? 0.1 : s.bpm < 100 ? -0.2 : 0 }
+        if s.mood == .chill || s.mood == .melancholic { p -= 0.15 }
+        return p
     }
 
     /// What each moment can play, with weights: its own scenes first (moving ones favoured over the fixed / flashing

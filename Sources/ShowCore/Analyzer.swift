@@ -98,6 +98,7 @@ public final class MusicAnalyzer {
     var bpmCandidate = 0.0, candidateHits = 0, octaveFactor = 1.0
     var lockUntil = -1.0, phaseLocked = false
     var grid: BeatGrid?, gridUntil = -1.0, gridOffset = 0, gridDown: Int?
+    var styleHint: String?     // from the track's genre (online lookup)
     var taps: [Double] = []
     var lastSyntheticBeat = 0.0
 
@@ -236,6 +237,15 @@ public final class MusicAnalyzer {
         s.sectionStartBeat = s.beatCount - Int(((s.time - s.sectionStart) / g.period).rounded())
         s.trackStartBeat = s.beatCount - (state.beatCount - state.trackStartBeat)
         return s
+    }
+
+    /// The player said the track changed (Spotify / Music): a new track now, its seed from the title (the same song
+    /// always gets the same cues) and its style from the genre found online, if any.
+    public func trackChanged(seed: Int, style: String?) {
+        if state.trackID > 0 || state.beatCount - state.trackStartBeat > 16 { newTrack() }
+        state.trackSeed = seed
+        styleHint = style
+        if let style { state.style = style }
     }
 
     public func forceDrop() {
