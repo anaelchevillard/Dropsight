@@ -46,7 +46,9 @@ Dropsight écoute ce qui passe (Spotify, rekordbox, Serato, un set sur CDJ), com
 
 ### App Mac
 
-Il faut macOS 14.2+ et [Xcode 26](https://apps.apple.com/app/xcode/id497799835).
+**[⬇ Télécharger la dernière version](https://github.com/anaelchevillard/Dropsight/releases/latest)** (macOS 14.2+, Apple Silicon). Dézippe, glisse Dropsight dans Applications. La première fois, macOS ne peut pas la vérifier : ouvre **Réglages Système → Confidentialité et sécurité** et clique **Ouvrir quand même**.
+
+Ou compile-la toi-même, avec [Xcode 26](https://apps.apple.com/app/xcode/id497799835) :
 
 ```bash
 git clone https://github.com/anaelchevillard/Dropsight.git

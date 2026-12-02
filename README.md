@@ -46,7 +46,9 @@ Dropsight listens to whatever is playing (Spotify, rekordbox, Serato, a DJ set o
 
 ### Mac app
 
-You need macOS 14.2+ and [Xcode 26](https://apps.apple.com/app/xcode/id497799835).
+**[⬇ Download the latest release](https://github.com/anaelchevillard/Dropsight/releases/latest)** (macOS 14.2+, Apple Silicon). Unzip, move Dropsight to Applications. The first time, macOS can't verify it: open **System Settings → Privacy & Security** and click **Open Anyway**.
+
+Or build it yourself, with [Xcode 26](https://apps.apple.com/app/xcode/id497799835):
 
 ```bash
 git clone https://github.com/anaelchevillard/Dropsight.git
