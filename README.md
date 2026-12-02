@@ -1,6 +1,6 @@
 <div align="center">
 
-# Dropsight
+<img src="Resources/banner.png" alt="Dropsight: the best WLED app to light up your party" width="100%">
 
 **Turns any music into a club light show on your WLED LEDs and DMX lights, live, drops included.**
 
