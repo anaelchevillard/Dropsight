@@ -150,5 +150,6 @@ public struct FrameInfo {
     public var tilt: Float = 0.5
     public var intensity: Float = 1
     public var scene = ""     // animation playing (debug / tests)
+    public var look = ""      // colour look / night theme name
     public init() {}
 }

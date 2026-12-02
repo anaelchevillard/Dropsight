@@ -796,8 +796,8 @@ program(1.0)
             tensor<bool, []> input_293_keep_dims_0 = const()[name = tensor<string, []>("input_293_keep_dims_0"), val = tensor<bool, []>(true)];
             tensor<fp32, [1, 1280, 1, 1]> input_293 = reduce_mean(axes = input_293_axes_0, keep_dims = input_293_keep_dims_0, x = input_tensor)[name = tensor<string, []>("input_293")];
             tensor<int32, [2]> concat_0 = const()[name = tensor<string, []>("concat_0"), val = tensor<int32, [2]>([1, 1280])];
-            tensor<fp32, [1, 1280]> input_295 = reshape(shape = concat_0, x = input_293)[name = tensor<string, []>("input_295")];
-            tensor<fp32, [1, 400]> input = linear(bias = m_Gemm_239_bias, weight = m_Gemm_239_weight, x = input_295)[name = tensor<string, []>("linear_0")];
+            tensor<fp32, [1, 1280]> embedding = reshape(shape = concat_0, x = input_293)[name = tensor<string, []>("input_295")];
+            tensor<fp32, [1, 400]> input = linear(bias = m_Gemm_239_bias, weight = m_Gemm_239_weight, x = embedding)[name = tensor<string, []>("linear_0")];
             tensor<fp32, [1, 400]> styles = sigmoid(x = input)[name = tensor<string, []>("op_845")];
-        } -> (styles);
+        } -> (styles, embedding);
 }

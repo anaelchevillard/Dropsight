@@ -145,7 +145,7 @@ final class EngineTests: XCTestCase {
     /// A long silence restarts the analyzer's track count: the colours must stay.
     func testLookSurvivesAnalyzerReset() {
         let e = ShowEngine(zones: [Zone()])
-        var s = MusicState(); s.bpm = 120; s.period = 0.5; s.level = 0.8; s.section = .verse; s.trackID = 3; s.trackSeed = 5
+        var s = MusicState(); s.bpm = 120; s.period = 0.5; s.level = 0.8; s.section = .breakdown; s.trackID = 3; s.trackSeed = 5
         s.beatCount = 100; s.trackStartBeat = 0
         _ = e.render(s, at: 0); _ = e.render(s, at: 7)
         e.manual.colorStrobe = true; e.manual.strobeHold = true
@@ -200,7 +200,7 @@ final class EngineTests: XCTestCase {
     /// The same few cues come back (a plan, not a random mix).
     func testPaceFollowsTheEnergy() {
         var z = Zone(); z.ledCount = 60; z.host = "x"
-        for (bpm, sec, lo, hi) in [(100.0, Section.breakdown, 59.0, 61.0), (128, .chorus, 7.0, 7.6), (174, .drop, 1.0, 1.45)] {
+        for (bpm, sec, lo, hi) in [(100.0, Section.breakdown, 59.0, 61.0), (128, .chorus, 7.0, 7.6), (174, .drop, 0.6, 0.8)] {
             let e = ShowEngine(zones: z.split(into: 3))
             var s = MusicState(); s.bpm = bpm; s.period = 60 / bpm; s.level = 0.8; s.section = sec; s.mood = .euphoric
             s.sectionStart = -100; s.sectionStartBeat = -400
@@ -225,7 +225,7 @@ final class EngineTests: XCTestCase {
         let e = ShowEngine(zones: [z])
         e.settings.brightness = 1
         var s = MusicState(); s.bpm = 128; s.period = 60 / 128; s.level = 0.8; s.section = .verse; s.style = "Techno"
-        func colour(track: Int, at t: Double, drop: Bool = false) -> RGB {
+        func colour(track: Int, at t: Double, drop: Bool = false) -> (RGB, String) {
             s.trackID = track; s.trackSeed = track * 7; s.trackStartBeat = 0
             s.section = drop ? .drop : .verse; s.sectionStart = drop ? t - 0.5 : 0
             var c = RGB.zero
@@ -235,14 +235,14 @@ final class EngineTests: XCTestCase {
                 let fr = e.render(s, at: tt)
                 c = fr.max { max($0.x, $0.y, $0.z) < max($1.x, $1.y, $1.z) }!
             }
-            return c / max(c.x, c.y, c.z, 1e-3)
+            return (c / max(c.x, c.y, c.z, 1e-3), e.info.look)
         }
         let first = colour(track: 0, at: 100)
         let second = colour(track: 1, at: 200)
-        XCTAssertLessThan(simd_distance(first, second), 0.5, "same theme on the next track (\(first) \(second))")
+        XCTAssertEqual(first.1, second.1, "same theme on the next track")
         _ = colour(track: 2, at: 300); _ = colour(track: 3, at: 400)
         let changed = colour(track: 4, at: 500, drop: true)
-        XCTAssertGreaterThan(simd_distance(first, changed), 0.5, "a new theme after 3 tracks, on a drop (\(changed))")
+        XCTAssertNotEqual(first.1, changed.1, "a new theme after 3 tracks, on a drop")
     }
 
     func testStripEditing() {

@@ -19,8 +19,7 @@ struct Director {
         }
         maxFlashHz = cap
         strobeAllowed = strobe && fatigue < 20                // never more than ~20 s of strobe in a row
-        var k = base
-        if s.section == .drop, sectionBeats > 32 { k *= 0.85 }   // long drops calm down a bit
+        let k = base             // a drop keeps full power to its end
         intensity += (k - intensity) * Float(min(1, dt * 2))
     }
 
@@ -130,17 +129,18 @@ public final class ShowEngine {
             : s.mood == .euphoric ? [.neon, .candy, .sunset] : [.neon, .acid, .ice, .deep]
     }
 
-    /// Night themes (club-rig style): one colour and its neighbours, white kept for the flashes.
+    /// Night themes (club-rig style): a colour and two neighbours far enough apart to tell (±40-60° of hue), white
+    /// kept for the flashes. Not multicolour, not mono: the lead colour moves between the three (see `palette`).
     static let themes: [(name: String, dom: RGB, acc: RGB, alt: RGB, family: Family)] = [
-        ("Rouge", hex(0xFF1000), hex(0xFF4000), hex(0xFF0030), .acid),
-        ("Ambre", hex(0xFF7A00), hex(0xFFB000), hex(0xFF4A00), .sunset),
-        ("Bleu nuit", hex(0x0028FF), hex(0x0080FF), hex(0x2A00FF), .deep),
-        ("Violet UV", hex(0x6A00FF), hex(0xB000FF), hex(0x3A00FF), .deep),
-        ("Magenta", hex(0xFF0080), hex(0xFF00D0), hex(0xFF1040), .neon),
-        ("Cyan glacé", hex(0x00D8FF), hex(0x0090FF), hex(0x00FFC8), .ice),
-        ("Vert acide", hex(0x40FF00), hex(0x00FF50), hex(0xA8FF00), .acid),
-        ("Rose & ambre", hex(0xFF2E88), hex(0xFF7A00), hex(0xFF5AC8), .candy),
-        ("Rouge & violet", hex(0xFF0020), hex(0x8000FF), hex(0xFF0060), .deep),
+        ("Rouge", hex(0xFF1000), hex(0xFF6A00), hex(0xFF0070), .acid),
+        ("Ambre", hex(0xFF8000), hex(0xFFC800), hex(0xFF2A10), .sunset),
+        ("Bleu nuit", hex(0x0030FF), hex(0x00B0FF), hex(0x6000FF), .deep),
+        ("Violet UV", hex(0x7000FF), hex(0xE000FF), hex(0x2040FF), .deep),
+        ("Magenta", hex(0xFF0090), hex(0xC000FF), hex(0xFF2840), .neon),
+        ("Cyan glacé", hex(0x00D8FF), hex(0x0060FF), hex(0x00FFA0), .ice),
+        ("Vert acide", hex(0x50FF00), hex(0x00FF90), hex(0xD0FF00), .acid),
+        ("Rose & ambre", hex(0xFF2E88), hex(0xFF8A00), hex(0xFF0040), .candy),
+        ("Rouge & violet", hex(0xFF0020), hex(0x8000FF), hex(0xFF0090), .deep),
     ]
 
     /// Festival looks: a saturated main colour, its complement / split-complement as accent, and a third colour
@@ -240,9 +240,9 @@ public final class ShowEngine {
         // a fast loud track) = 4-bar blocks A B A C and a variation every bar (half bar on slow tracks).
         // C = the surprise, borrowed from the neighbouring moment. The contrast is the point: calm makes the peak hit.
         let pace = Self.pace(s, sectionBeats: sectionBeats)
-        let (varyBars, blockBars) = pace < 0.25 ? (0, 0) : pace < 0.5 ? (8, 16) : pace < 0.75 ? (4, 8) : (1, 4)
+        let (varyBars, blockBars) = pace < 0.25 ? (0, 0) : pace < 0.5 ? (8, 16) : pace < 0.75 ? (4, 8) : pace < 0.95 ? (1, 4) : (1, 2)
         let secBeats = max(0, beatIdx - s.sectionStartBeat)
-        let varyBeats = varyBars == 1 && 4 * period > 3 ? 2 : 4 * varyBars
+        let varyBeats = varyBars == 1 && (4 * period > 3 || pace >= 0.95) ? 2 : 4 * varyBars
         let block = blockBars == 0 ? 0 : secBeats / (4 * blockBars)
         let v = varyBeats == 0 ? 0 : secBeats / varyBeats
         if s.section != lastSection || s.trackID != occTrack {
@@ -270,7 +270,7 @@ public final class ShowEngine {
             case 3: twist = 2 | 8                               // the fill into the next block: double speed, on the beat
             default: break
             }
-            if occ > 0, pace >= 0.5 { twist |= 16 }             // back again: same cue, a flash on every 1 on top
+            if (occ > 0 && pace >= 0.5) || s.section == .drop { twist |= 16 }   // back again (and every drop): a flash on every 1
         }
         // Strips playing against each other, per block: together, odd strips reversed, staggered, middle strip mirrored.
         // Together for the first 8 bars of a drop (unity hits).
@@ -297,6 +297,7 @@ public final class ShowEngine {
         let driving = s.drive > 0.6 && [.verse, .chorus, .drop].contains(s.section)
         let impactStrobe = t - s.lastImpact > 0.3 && t - s.lastImpact < 0.3 + 2 * period && s.drive > 0.3
         let barEnd = driving && barBeat == 3 && bar % 4 == 3
+            || s.section == .drop && sectionBeats >= 32 && sectionBeats.truncatingRemainder(dividingBy: 32) < 1   // every 8 bars of a drop
         // Mega drop: decided once, a quarter second into a drop. Needs a long build that went all the way, a loud drop,
         // a club / festival profile, no other one on this track and none in the last 10 minutes.
         switch s.section {
@@ -321,7 +322,8 @@ public final class ShowEngine {
         // Colour sequence main → accent → third → cold white; the build end stays cold white.
         // A white flash lasts one frame; a colour flash two, or the eye can't tell the colour.
         let flashIdx = Int((Double(beatIdx) + Double(phase)) * max(rate, 0.5))
-        let seq: [RGB] = (buildEnd ? [coldWhite] : settings.setTheme ? [dom, coldWhite] : [dom, acc, to.alt, coldWhite]).map { isRed($0) ? coldWhite : $0 }
+        let themeFlash = [dom, acc, to.alt].first { !isRed($0) } ?? coldWhite     // never saturated red
+        let seq: [RGB] = (buildEnd ? [coldWhite] : settings.setTheme ? [themeFlash, coldWhite] : [dom, acc, to.alt, coldWhite]).map { isRed($0) ? coldWhite : $0 }
         let strobeColor = seq[flashIdx % seq.count]
         if rate > 0, flashIdx != lastFlash { lastFlash = flashIdx; flashLeft = strobeColor == coldWhite ? 1 : 2 }
         let strobeOn = rate > 0 && flashLeft > 0
@@ -344,7 +346,7 @@ public final class ShowEngine {
             s: s, t: t, dom: dom, acc: acc, alt: to.alt, mb: half ? absBeats / 2 : absBeats, period: period, beats: beats, phase: phase,
             beatIdx: beatIdx, barBeat: barBeat, bar: bar, barPhase: (Float(barBeat) + phase) / 4,
             // Slow-ish envelopes: light swells and fades instead of blinking (easier on the eyes over a long night)
-            pulse: Float(exp(-Double(phase) * period / 0.3)),
+            pulse: Float(exp(-Double(phase) * period / (s.section == .drop ? 0.12 : 0.3))),   // drops: hard hits
             kick: s.kickStrength * Float(exp(-sinceKick / 0.25)),
             kickDip: sinceKick < 1 ? Float(exp(-sinceKick / 0.2)) : 0,
             snare: s.snareStrength * Float(exp(-(t - s.lastSnare) / 0.18)),
@@ -364,6 +366,7 @@ public final class ShowEngine {
         // Scene cross-fades (hard cut into a drop, like a real show)
         let newKey = SceneKey(section: s.section, variant: variant, anim: variant >= 0 ? pool[variant].0 : .pool, twist: twist)
         info.scene = "\(newKey.anim)/\(twist)"
+        info.look = lookName
         if newKey != key {
             prevKey = key; key = newKey
             transitionStart = s.section == .drop ? -10 : t
@@ -427,7 +430,7 @@ public final class ShowEngine {
         case .verse: 0.15
         case .chorus: 0.25
         case .buildup: 0.08 + 0.4 * progress
-        case .drop: 0.35
+        case .drop: 0.7          // the drop hits from start to end
         }
         budget = bigMoment ? 1 : budget * (1.5 - dark)
         // The budget holds the light averaged over ~1 s: a short hit on the beat can go full, lasting light can't.
@@ -556,20 +559,28 @@ public final class ShowEngine {
         }
     }
 
-    /// The look as the section plays it: a drop flips main / accent (back every 8 bars), breaks stay near mono-colour.
+    /// The look as the section plays it. Night theme: each moment leads with its own colour of the three, and the lead
+    /// moves on every 8 bars in a chorus or a drop, 16 in a verse (variety inside one homogeneous theme).
+    /// Other looks: a drop flips main / accent (back every 8 bars). Breaks stay near mono-colour.
     private func palette(_ l: Look, _ s: MusicState, sectionBeats: Float) -> Look {
         var (dom, acc, alt) = l
-        if s.section == .drop, Int(sectionBeats / 32) % 2 == 0 { swap(&dom, &acc) }
+        if settings.setTheme, manual.look == nil, settings.customPalette == nil, settings.artworkPalette == nil {
+            let base = switch s.section { case .chorus: 1; case .drop: 2; default: 0 }
+            let step: Float = s.section == .drop || s.section == .chorus ? 32 : s.section == .verse ? 64 : .infinity
+            // + tracks played on the theme: each track leads with another colour (an analyzer restart keeps it)
+            let k = (base + (step.isFinite ? Int(max(0, sectionBeats) / step) : 0) + tracksOnTheme) % 3
+            (dom, acc, alt) = [(dom, acc, alt), (acc, alt, dom), (alt, dom, acc)][k]
+        } else if s.section == .drop, Int(sectionBeats / 32) % 2 == 0 { swap(&dom, &acc) }
         if s.section == .breakdown || s.section == .intro { acc = lerp(acc, dom, 0.5) }
         return (dom, acc, alt)    // a track keeps its own colours all the way through: no foreign colour on drops
     }
 
     // MARK: - Scenes
 
-    /// Full-room white hit on the first beat of every 8-bar phrase of a drop.
+    /// Full-room hit on the first beat of every 4 bars of a drop.
     private func phraseHit(_ c: Ctx) -> Float {
         guard c.s.section == .drop, c.sinceSection > 0.4 else { return 0 }
-        let inPhrase = c.sectionBeats.truncatingRemainder(dividingBy: 32)
+        let inPhrase = c.sectionBeats.truncatingRemainder(dividingBy: 16)
         return inPhrase < 1 ? c.pulse : 0
     }
 
@@ -605,13 +616,13 @@ public final class ShowEngine {
     }
 
     /// How busy the light should be, 0 (one scene held) ... 1 (changes every bar): the moment first, then how loud,
-    /// fast and chill the track is. The second half of a long drop eases off a little (contrast, tired eyes).
+    /// fast and chill the track is. A drop stays at full pace to its end.
     static func pace(_ s: MusicState, sectionBeats: Float) -> Float {
         var p: Float = switch s.section {
         case .silence, .intro, .breakdown: 0
         case .verse: 0.35
         case .chorus, .buildup: 0.55
-        case .drop: sectionBeats < 64 ? 0.9 : 0.7
+        case .drop: 1
         }
         p += (s.level - 0.6) * 0.3
         if s.bpm > 0 { p += s.bpm >= 140 ? 0.1 : s.bpm < 100 ? -0.2 : 0 }

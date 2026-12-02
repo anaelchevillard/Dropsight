@@ -31,3 +31,19 @@ final class StyleNetTests: XCTestCase {
         XCTAssertNil(StyleNet.appStyle(genre: "Electronic"))
     }
 }
+
+final class TrackPrintTests: XCTestCase {
+    func testNewTrackOnlyWhenTheSoundStaysDifferent() {
+        let a = (0..<1280).map { Float($0 % 2) }, b = (0..<1280).map { Float(($0 + 1) % 2) }
+        var tp = TrackPrint(), t = 0.0
+        func feed(_ e: [Float], _ n: Int) -> [Double] {
+            (0..<n).compactMap { _ in t += 5; return tp.add(e, at: t) ? t : nil }
+        }
+        XCTAssertEqual(feed(a, 20), [])                  // 100 s of one track
+        XCTAssertEqual(feed(b, 1), [])                   // one odd window (a break, a drop) is not enough
+        XCTAssertEqual(feed(a, 10), [])
+        let found = feed(b, 10)                          // the new track
+        XCTAssertEqual(found.count, 1)
+        XCTAssertLessThanOrEqual(found[0] - 155, 30)
+    }
+}

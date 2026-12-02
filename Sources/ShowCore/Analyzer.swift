@@ -250,6 +250,9 @@ public final class MusicAnalyzer {
         if let s = netStyle ?? style { state.style = s }
     }
 
+    /// A new track heard by the fingerprint (StyleNet): same as one found by the analyzer itself.
+    public func trackHeard() { newTrack() }
+
     public func forceDrop() {
         if state.section != .drop && state.section != .buildup { dropBias = max(0.7, dropBias * 0.97) }
         startDrop(at: state.time, manual: true)

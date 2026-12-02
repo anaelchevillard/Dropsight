@@ -1,7 +1,7 @@
 [
   {
     "metadataOutputVersion" : "3.0",
-    "shortDescription" : "Discogs-EffNet (MTG-UPF, CC BY-NC-SA 4.0): 400 Discogs music styles from 128x96 log-mel patches at 16 kHz",
+    "shortDescription" : "Discogs-EffNet (MTG-UPF, CC BY-NC-SA 4.0): 400 Discogs music styles + 1280-d embedding from 128x96 log-mel patches at 16 kHz",
     "outputSchema" : [
       {
         "hasShapeFlexibility" : "0",
@@ -11,6 +11,16 @@
         "shortDescription" : "",
         "shape" : "[1, 400]",
         "name" : "styles",
+        "type" : "MultiArray"
+      },
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32 1 × 1280)",
+        "shortDescription" : "",
+        "shape" : "[1, 1280]",
+        "name" : "embedding",
         "type" : "MultiArray"
       }
     ],
@@ -65,7 +75,7 @@
       "com.github.apple.coremltools.version" : "9.0",
       "com.github.apple.coremltools.source_dialect" : "TorchScript"
     },
-    "generatedClassName" : "EffNet2",
+    "generatedClassName" : "EffNetDiscogs",
     "method" : "predict"
   }
 ]

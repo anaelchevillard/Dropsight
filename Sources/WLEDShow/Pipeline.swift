@@ -40,9 +40,10 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
     private var follower: NeuralFollower?
     private let neuralQ = DispatchQueue(label: "neural-beats", qos: .userInitiated)
     private var neuralBusy = false, lastNeural = -10.0
-    // Discogs-EffNet: style heard over the current track, every 10 s, averaged since the track began
+    // Discogs-EffNet, every 5 s on the last 5 s: style averaged since the track began, and its fingerprint to hear
+    // track changes the analyzer misses (same key, same tempo: DJ blends, playlist crossfades)
     private static let styleNet = StyleNet()
-    private var styleAvg: [Float] = [], styleN = 0, styleTrack = -1, styleStart = 0.0, lastStyle = -10.0
+    private var styleAvg: [Float] = [], styleN = 0, styleTrack = -1, lastStyle = -10.0, trackPrint = TrackPrint()
     private var styleBusy = false, styleTop = ""
     private let signposter = OSSignposter(subsystem: "com.wledmusicshow.app", category: "show")
     private let onUpdate: (Snapshot) -> Void
@@ -109,7 +110,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
             follower = Self.net.map { NeuralFollower(net: $0, sampleRate: sr) }
             if Self.net == nil { DispatchQueue.main.async { ShowController.log("Modèle Beat This! introuvable : tempo sans IA") } }
             neuralBusy = false; lastNeural = -10
-            styleBusy = false; lastStyle = -10; styleTrack = -1
+            styleBusy = false; lastStyle = -10; styleTrack = -1; trackPrint.reset()
             vocal = VocalDetector(sampleRate: sr) { [weak self] v in self?.q.async { self?.analyzer.vocals = v } }
             recorder = record ? SessionRecorder(audioSampleRate: sr) : nil
             syncWall = CACurrentMediaTime()
@@ -217,25 +218,31 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         guard let net = Self.styleNet else { return }
         let now = analyzer.state.time, sr = tap.sampleRate
         if analyzer.state.trackID != styleTrack {      // new track: forget the old one's style
-            styleTrack = analyzer.state.trackID; styleStart = now; styleAvg = []; styleN = 0
+            styleTrack = analyzer.state.trackID; styleAvg = []; styleN = 0; trackPrint.reset()
             analyzer.netStyle = nil
         }
-        guard now - lastStyle >= 10, now - styleStart >= 8, !styleBusy else { return }
+        guard now - lastStyle >= TrackPrint.every, !styleBusy else { return }
         styleBusy = true; lastStyle = now
-        let w = Array(f.snapshot().suffix(Int(sr * min(30, now - styleStart)))), a = analyzer, track = styleTrack
+        let w = Array(f.snapshot().suffix(Int(sr * TrackPrint.every))), a = analyzer, track = styleTrack
         neuralQ.async { [weak self] in
-            let act = net.activations(samples: BeatThis.resample(w, from: sr, to: StyleNet.sampleRate))
+            let r = net.listen(samples: BeatThis.resample(w, from: sr, to: StyleNet.sampleRate))
             self?.q.async {
                 guard let self else { return }
                 self.styleBusy = false
-                guard let act, a === self.analyzer, track == self.styleTrack else { return }
-                self.styleAvg = self.styleN == 0 ? act : zip(self.styleAvg, act).map { ($0 * Float(self.styleN) + $1) / Float(self.styleN + 1) }
+                guard let r, a === self.analyzer, track == self.styleTrack else { return }
+                if self.trackPrint.add(r.embedding, at: now) {
+                    a.trackHeard()
+                    self.styleTrack = a.state.trackID; self.styleAvg = []; self.styleN = 0; a.netStyle = nil
+                    DispatchQueue.main.async { ShowController.log("Nouveau morceau entendu par l'IA (empreinte du son)") }
+                }
+                self.styleAvg = self.styleN == 0 ? r.styles : zip(self.styleAvg, r.styles).map { ($0 * Float(self.styleN) + $1) / Float(self.styleN + 1) }
                 self.styleN += 1
-                let r = net.style(self.styleAvg)
-                a.netStyle = r.style
-                if r.top != self.styleTop {
-                    self.styleTop = r.top
-                    let line = String(format: "Style entendu par l'IA : %@ (%.0f %%) → %@", r.top, r.score * 100, r.style ?? "style d'après le tempo")
+                guard self.styleN >= 2 else { return }      // 10 s heard before deciding a style
+                let st = net.style(self.styleAvg)
+                a.netStyle = st.style
+                if st.top != self.styleTop {
+                    self.styleTop = st.top
+                    let line = String(format: "Style entendu par l'IA : %@ (%.0f %%) → %@", st.top, st.score * 100, st.style ?? "style d'après le tempo")
                     DispatchQueue.main.async { ShowController.log(line) }
                 }
             }
