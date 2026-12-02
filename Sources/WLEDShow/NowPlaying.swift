@@ -4,7 +4,7 @@ import AppKit
 /// and optionally its genre from Deezer's public API (sends the title and artist to Deezer).
 @MainActor
 final class NowPlaying {
-    struct Track: Equatable { let title: String; let artist: String }
+    struct Track: Equatable { let title: String; let artist: String; var genre = "" }   // genre: Music app only (Spotify has none)
     var onChange: ((Track) -> Void)?
     private var timer: Timer?
     private(set) var current: Track?
@@ -27,15 +27,16 @@ final class NowPlaying {
     static func read() -> Track? {
         for (id, app) in [("com.spotify.client", "Spotify"), ("com.apple.Music", "Music")]
         where !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty {
+            let genre = app == "Music" ? " & linefeed & (genre of current track)" : ""
             let src = """
             with timeout of 2 seconds
-                tell application "\(app)" to if player state is playing then return (name of current track) & linefeed & (artist of current track)
+                tell application "\(app)" to if player state is playing then return (name of current track) & linefeed & (artist of current track)\(genre)
             end timeout
             """
             var err: NSDictionary?
             if let r = NSAppleScript(source: src)?.executeAndReturnError(&err).stringValue {
                 let p = r.components(separatedBy: "\n")
-                if p.count >= 2, !p[0].isEmpty { return Track(title: p[0], artist: p[1]) }
+                if p.count >= 2, !p[0].isEmpty { return Track(title: p[0], artist: p[1], genre: p.count > 2 ? p[2] : "") }
             }
         }
         return nil
@@ -60,10 +61,12 @@ final class NowPlaying {
     static func styleFor(_ genre: String) -> String? {
         let g = genre.lowercased()
         return switch true {
+        case g.contains("rock"), g.contains("metal"), g.contains("alternative"), g.contains("folk"): "Rock / Acoustique"
+        case g.contains("hard"), g.contains("trance"), g.contains("hardstyle"): "Trance / Hard"
         case g.contains("techno"): "Techno"
+        case g.contains("house"), g.contains("garage"), g.contains("disco"), g.contains("funk"): "House"
         case g.contains("dubstep"), g.contains("drum"), g.contains("bass"): "Drum & Bass"
         case g.contains("rap"), g.contains("hip"), g.contains("trap"): "Hip-Hop / Trap"
-        case g.contains("rock"), g.contains("metal"), g.contains("alternative"), g.contains("folk"): "Rock / Acoustique"
         case g.contains("jazz"), g.contains("classi"), g.contains("ambient"), g.contains("chill"): "Ambient / Chill"
         case g.contains("pop"), g.contains("variét"), g.contains("chanson"): "Pop / Dance"
         default: nil

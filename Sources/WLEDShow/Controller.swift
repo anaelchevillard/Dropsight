@@ -249,8 +249,11 @@ final class ShowController: ObservableObject {
             Self.log("Morceau : \(nowPlaying)")
             // a stable seed (String.hashValue changes every launch): the same song gets the same cues every night
             let seed = Int((t.title + t.artist).utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 } % 1000)
-            pipeline.trackChanged(seed: seed, style: nil)
-            guard trackGenreOnline else { return }
+            // the Music app knows the genre locally; otherwise ask Deezer if allowed
+            let local = NowPlaying.styleFor(t.genre)
+            pipeline.trackChanged(seed: seed, style: local)
+            if let local { nowPlaying += " · \(local)" }
+            guard local == nil, trackGenreOnline else { return }
             Task {
                 let style = await NowPlaying.style(of: t)
                 guard self.player.current == t, let style else { return }
