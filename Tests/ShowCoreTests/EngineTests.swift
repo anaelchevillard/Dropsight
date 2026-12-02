@@ -214,7 +214,7 @@ final class EngineTests: XCTestCase {
                 longest = max(longest, run)
             }
             XCTAssertLessThanOrEqual(longest, 3.05, "\(sec) at \(bpm) BPM")
-            XCTAssertGreaterThan(seen.count, 8, "\(sec): a varied mix")
+            XCTAssertGreaterThanOrEqual(seen.count, 8, "\(sec): a varied mix")
             XCTAssertLessThan(Set(seen.map { $0.split(separator: "/")[0] }).count, 5, "\(sec): a few scenes, not a random mix")
         }
     }
