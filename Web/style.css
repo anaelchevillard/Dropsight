@@ -10,10 +10,10 @@ body { display: flex; flex-direction: column; }
 main { width: 100%; max-width: 1100px; margin: 0 auto; padding: 18px 24px 16px; flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .page { display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; }
 .page[hidden] { display: none; }
+.page::after { content: ""; flex: 0 0 40px; }   /* space under the last line of long pages (they overflow main) */
 button, select, input { font: inherit; color: inherit; }
 
 nav#top { display: flex; align-items: center; gap: 18px; padding: 10px 24px; border-bottom: 1px solid var(--line); }
-.logo { width: 26px; height: 26px; border-radius: 6px; }
 .tabs { display: flex; gap: 2px; flex: 1; overflow-x: auto; }
 .tabs a { color: var(--dim); text-decoration: none; padding: 5px 11px; border-radius: 7px; white-space: nowrap; }
 .tabs a:hover { color: var(--text); }
@@ -144,3 +144,8 @@ footer button { padding: 5px 10px; font-size: 12px; }
   .quick { grid-template-columns: repeat(2, 1fr); }
   .row { grid-template-columns: 1fr; gap: 6px; }
 }
+.credits { margin-top: 16px; }
+.credits p { margin: 0 0 8px; }
+.credits ul { margin: 0; padding-left: 18px; color: var(--dim); font-size: 13px; line-height: 1.7; }
+.credits a { color: var(--text); }
+.credits .ai { color: var(--dim); }

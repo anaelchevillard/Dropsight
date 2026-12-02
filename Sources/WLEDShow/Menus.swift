@@ -42,6 +42,10 @@ struct ShowCommands: Commands {
                 Text(tr("Blanc")).tag(Optional(ShowEngine.white))
                 ForEach(ShowEngine.looks.indices, id: \.self) { Text(tr("Couleurs %@", $0 + 1)).tag(Optional($0)) }
             }
+            Picker(tr("Harmonie"), selection: $c.manualHarmony) {
+                Text(tr("Auto")).tag(Harmony?.none)
+                ForEach(Harmony.allCases, id: \.self) { Text(tr($0.rawValue)).tag(Optional($0)) }
+            }
             Button(tr("Autres couleurs")) { c.perform(.palette) }.keyboardShortcut("c", modifiers: [.command, .shift])
             Picker(tr("Ambiance"), selection: Binding(get: { c.ambiance }, set: { if let a = $0 { c.setAmbiance(a) } })) {
                 ForEach(Ambiance.allCases) { Text(tr($0.rawValue)).tag(Optional($0)) }

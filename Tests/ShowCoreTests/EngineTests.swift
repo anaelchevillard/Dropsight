@@ -1,5 +1,4 @@
 import ShowCore
-import simd
 import XCTest
 
 final class EngineTests: XCTestCase {
@@ -338,6 +337,22 @@ final class EngineTests: XCTestCase {
         XCTAssertLessThan(lit.max()!, 0.45, "but softly")
         let c = e.render(s, at: 20)
         XCTAssertGreaterThan(Float(c.filter { max($0.x, $0.y, $0.z) > 0.15 }.count) / Float(c.count), 0.9, "everywhere, not a few spots")
+    }
+
+    /// Harmonies around one colour: contrast faces it, close stays near, mono keeps its hue.
+    func testHarmonies() {
+        let red = RGB(1, 0, 0)
+        func near(_ a: RGB, _ b: RGB) -> Bool { ((a - b) * (a - b)).sum() < 0.0025 }
+        XCTAssertTrue(near(Harmony.duoContrast.apply(red).1, RGB(0, 1, 1)), "red ↔ cyan")
+        let tri = Harmony.trioContrast.apply(red)
+        XCTAssertTrue(near(tri.1, RGB(0, 1, 0)) && near(tri.2, RGB(0, 0, 1)), "red, green, blue")
+        let close = Harmony.trioClose.apply(red)
+        XCTAssertGreaterThan(close.1.x, 0.9); XCTAssertGreaterThan(close.2.x, 0.9)          // still reddish both sides
+        XCTAssertTrue(close.1.y > 0.4 && close.2.z > 0.4, "one towards orange, one towards pink")
+        let mono = Harmony.mono.apply(red)
+        XCTAssertEqual(mono.1.x, 1, accuracy: 0.01); XCTAssertEqual(mono.1.y, mono.1.z, accuracy: 0.01)   // paler red
+        XCTAssertEqual(Harmony.auto(.drop), .trioContrast)
+        XCTAssertEqual(Harmony.auto(.buildup), .mono)
     }
 
     /// White: every lit LED is the flash's cold white.

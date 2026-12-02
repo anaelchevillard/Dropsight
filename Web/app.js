@@ -98,6 +98,12 @@ function renderLive(s) {
       b.classList.toggle("on", on); b.classList.toggle("live", live);
       return b;
     });
+    // Harmony: outlined = what the show plays on its own (kept visible while one is forced by hand)
+    list($("harmonies"), "h", [null, ...layout.harmonies].map((h) => [h, s.manualHarmony === h, s.playingHarmony === h && h !== null, LANG]), ([h, on, live]) => {
+      const b = button(h ? t(h) : t("Auto"), () => set("harmony", on && h ? null : h));
+      b.classList.toggle("on", on); b.classList.toggle("live", live);
+      return b;
+    });
     if (changed($("looks"), [s.manualLook, s.playingLook, s.lookName, s.keepLook, LANG])) renderLooks(s);
   }
   if (changed($("scenes"), [s.scenes, s.manualScene, s.playingScene, LANG])) renderScenes(s);

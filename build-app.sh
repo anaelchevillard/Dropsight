@@ -39,8 +39,10 @@ cp Info.plist "$APP/Contents/"
 # Beat This! neural beat tracker (Core ML), loaded from Contents/Resources
 mkdir -p "$APP/Contents/Resources"
 cp -R Models/BeatThis.mlmodelc Models/BeatThis-LICENSE.txt "$APP/Contents/Resources/"
-# Discogs-EffNet music style model (Core ML)
-cp -R Models/EffNetDiscogs.mlmodelc Models/EffNetDiscogs-LICENSE.txt "$APP/Contents/Resources/"
+# Discogs-EffNet music style model (Core ML; non-commercial licence: optional, the app guesses the style without it)
+if [ -d Models/EffNetDiscogs.mlmodelc ]; then
+  cp -R Models/EffNetDiscogs.mlmodelc Models/EffNetDiscogs-LICENSE.txt "$APP/Contents/Resources/"
+fi
 # Control page (served by the app, shown in its window)
 cp -R Web "$APP/Contents/Resources/"
 # Icon Composer icon: Liquid Glass on macOS 26 (Assets.car), plus AppIcon.icns for older systems

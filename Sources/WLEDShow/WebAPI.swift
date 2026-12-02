@@ -30,6 +30,7 @@ extension ShowController {
             "looks": ShowEngine.looks.map { [hex($0.0), hex($0.1), hex($0.2)] },
             "moments": Self.moments.map(\.rawValue),
             "ambiances": Ambiance.allCases.map(\.rawValue),
+            "harmonies": Harmony.allCases.map(\.rawValue),
         ]
     }
 
@@ -53,6 +54,7 @@ extension ShowController {
             "manualMoment": manualSection?.rawValue ?? NSNull(), "manualScene": manualScene ?? NSNull(),
             "scenes": scenes, "playingScene": ShowEngine.sceneIndex(shown, playing: playingScene) ?? NSNull(),
             "manualLook": manualLook ?? NSNull(),
+            "manualHarmony": manualHarmony?.rawValue ?? NSNull(), "playingHarmony": playingHarmony,
             "playingLook": playingLook.hasPrefix("look#") ? Int(playingLook.dropFirst(5)) ?? -1 : -1,
             "lookName": playingLook.hasPrefix("look#") ? "" : playingLook,
             "manual": manualActive,
@@ -109,6 +111,7 @@ extension ShowController {
             case "moment": manualSection = (value as? String).flatMap(ShowCore.Section.init(rawValue:))
             case "scene": manualScene = (value as? Int).flatMap { ShowEngine.sceneNames(manualSection ?? music.section).indices.contains($0) ? $0 : nil }
             case "look": manualLook = (value as? Int).flatMap { ShowEngine.looks.indices.contains($0) || $0 == ShowEngine.rainbow || $0 == ShowEngine.white ? $0 : nil }
+            case "harmony": manualHarmony = (value as? String).flatMap(Harmony.init(rawValue:))
             case "ambiance": if let a = (value as? String).flatMap(Ambiance.init(rawValue:)) { setAmbiance(a) }
             case "source": if let s = value as? String, s.isEmpty || s == "file" || apps.contains(where: { $0.id == s }) { source = s }
             default: setSetting(name, value)

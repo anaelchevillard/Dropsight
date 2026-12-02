@@ -16,6 +16,7 @@ struct Snapshot {
     var scene = ""                 // engine's scene playing ("anim/twist") and colour look
     var look = ""
     var heardTrack = ""            // DJ library: the track recognised by its sound
+    var harmony = ""               // colour harmony playing
 }
 
 /// Audio → analyzer (or pre-analyzed timeline) → show engine → WLED / Art-Net / sACN, all on one serial queue.
@@ -330,7 +331,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
             let snap = Snapshot(state: st, colors: colors, silentInput: zeroSince.map { now - $0 } ?? 0, heard: heard,
                                 playerTime: player?.currentTime, playerDuration: player?.duration,
                                 dislikedLooks: engine.settings.dislikedLooks, scene: engine.info.scene, look: engine.info.look,
-                                heardTrack: heardName)
+                                heardTrack: heardName, harmony: engine.info.harmony)
             let cb = onUpdate
             DispatchQueue.main.async { cb(snap) }
         }

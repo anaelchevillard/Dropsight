@@ -88,6 +88,8 @@ final class ShowController: ObservableObject {
     @Published var keepLook = false
     // Manual desk: nil = automatic
     @Published var manualSection: ShowCore.Section? { didSet { manualScene = nil; let v = manualSection; pipeline.manual { m, _ in m.section = v } } }
+    @Published var manualHarmony: Harmony? { didSet { let v = manualHarmony; pipeline.manual { m, _ in m.harmony = v } } }
+    @Published var playingHarmony = ""
     @Published var manualScene: Int? { didSet { let v = manualScene; pipeline.manual { m, _ in m.scene = v } } }
     @Published var manualLook: Int? { didSet { let v = manualLook; pipeline.manual { m, _ in m.look = v } } }
     @Published var colorStrobe = false { didSet { let v = colorStrobe; pipeline.manual { m, _ in m.colorStrobe = v } } }
@@ -300,6 +302,7 @@ final class ShowController: ObservableObject {
         colors = s.colors
         if playingScene != s.scene { playingScene = s.scene }
         if playingLook != s.look { playingLook = s.look }
+        if playingHarmony != s.harmony { playingHarmony = s.harmony }
         if heardTrack != s.heardTrack { heardTrack = s.heardTrack }
         playerTime = s.playerTime
         playerDuration = s.playerDuration
@@ -460,7 +463,7 @@ final class ShowController: ObservableObject {
             stop(off: true)
         case .mega: pipeline.manual { m, t in m.dropAt = t; m.megaAt = t }
         case .auto:
-            manualSection = nil; manualLook = nil; speed = 1
+            manualSection = nil; manualLook = nil; manualHarmony = nil; speed = 1
             for a in [ShowAction.blackout, .strobe, .freeze, .keepLook] where isOn(a) { perform(a) }
         }
     }

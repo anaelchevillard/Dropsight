@@ -177,6 +177,34 @@ public struct EngineSettings {
     public init() {}
 }
 
+/// How a look's colours go together: one colour, two or three, close on the colour wheel or facing each other.
+public enum Harmony: String, CaseIterable, Sendable {
+    case mono = "Monotone", duoClose = "Duo proche", duoContrast = "Duo contraste"
+    case trioClose = "Trio proche", trioContrast = "Trio contraste"
+
+    /// The look rebuilt around its main colour (main, accent, third).
+    public func apply(_ dom: RGB) -> (RGB, RGB, RGB) {
+        switch self {
+        case .mono: (dom, shiftHue(dom, 0, sat: 0.55), dom)          // the accent: a paler tone of the same colour
+        case .duoClose: (dom, shiftHue(dom, 40), dom)
+        case .duoContrast: (dom, shiftHue(dom, 180), dom)
+        case .trioClose: (dom, shiftHue(dom, 35), shiftHue(dom, -35))
+        case .trioContrast: (dom, shiftHue(dom, 120), shiftHue(dom, -120))
+        }
+    }
+
+    /// The show on its own: one colour while it builds or breathes, close colours in a verse, contrast when it hits.
+    public static func auto(_ s: Section) -> Harmony {
+        switch s {
+        case .silence: .duoClose
+        case .intro, .breakdown, .buildup: .mono
+        case .verse: .trioClose
+        case .chorus: .duoContrast
+        case .drop: .trioContrast
+        }
+    }
+}
+
 /// Live-desk overrides.
 public struct ManualState {
     public var blackout = false
@@ -190,6 +218,7 @@ public struct ManualState {
     public var look: Int?             // colour trio forced by hand, index in `ShowEngine.looks`
     public var colorStrobe = false    // the held strobe flashes the look's colours instead of cold white
     public var quantize = true        // moment, scene and colours picked by hand land on the next bar
+    public var harmony: Harmony?      // colour harmony forced by hand (nil = the show picks one per moment)
     public var flashAt: Double?       // analyzer time of a hand flash (one hit of the whole ceiling)
     public var megaAt: Double?        // analyzer time of a hand mega drop (with `dropAt`: it is a drop too)
     public var speed = 1.0            // movement speed of the scenes: 0.5 half time, 2 double time
@@ -205,5 +234,6 @@ public struct FrameInfo {
     public var intensity: Float = 1
     public var scene = ""     // animation playing (debug / tests)
     public var look = ""      // colour look / night theme name
+    public var harmony = ""   // Harmony playing ("" = the look's own colours)
     public init() {}
 }

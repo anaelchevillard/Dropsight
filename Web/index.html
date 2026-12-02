@@ -10,7 +10,6 @@
 </head>
 <body>
 <nav id="top">
-  <img src="icon.png" alt="" class="logo">
   <div class="tabs" id="tabs">
     <a href="#live" data-t>Live</a>
     <a href="#room" data-t>Salle</a>
@@ -61,6 +60,7 @@
     <div class="row"><h2 data-t>Moment</h2><div class="chips" id="moments"></div></div>
     <div class="row"><h2 data-t>Effet</h2><div class="chips" id="scenes"></div></div>
     <div class="row"><h2 data-t>Couleurs</h2><div class="swatches" id="looks"></div></div>
+    <div class="row"><h2 data-t>Harmonie</h2><div class="chips" id="harmonies"></div></div>
     <div class="row"><h2 data-t>Vitesse</h2>
       <div class="chips" id="speed"><button data-speed="0.5" data-t>Moitié</button><button data-speed="1" data-t>Normale</button><button data-speed="2" data-t>Double</button></div>
     </div>
@@ -235,6 +235,20 @@
       <label class="check"><input type="checkbox" data-setting="launchAtLogin"> <span data-t>Lancer à l'ouverture de session</span></label>
       <div class="chips"><button id="onboarding" data-t>Revoir l'accueil et les autorisations</button></div>
     </div>
+  </div>
+  <div class="group credits">
+    <h2 data-t>Crédits</h2>
+    <p><strong>Dropsight</strong> · <span data-t>créé par Anaël Chevillard</span> · <span data-t>logiciel libre sous licence GNU GPL v3 ou ultérieure</span> · <a href="https://github.com/anaelchevillard/wLED-Music-Show" data-t>Code source</a></p>
+    <p class="ai" data-t>Fait avec l'IA : le code, l'analyse musicale et les traductions ont été écrits avec Claude Code (Anthropic), guidé et testé par son auteur sur de vraies LEDs.</p>
+    <h2 data-t>Logiciels et modèles utilisés</h2>
+    <ul>
+      <li><a href="https://github.com/CPJKU/beat_this">Beat This!</a> · CPJKU, JKU Linz · MIT · <span data-t>tempo et temps par IA</span></li>
+      <li><a href="https://essentia.upf.edu/models.html">Discogs-EffNet</a> · MTG, Universitat Pompeu Fabra · CC BY-NC-SA 4.0 · <span data-t>style de musique par IA, usage non commercial</span></li>
+      <li><a href="https://github.com/Ableton/link">Ableton Link</a> · Ableton AG · GPL v2+ · <span data-t>tempo partagé avec les logiciels DJ</span></li>
+      <li><a href="https://think-async.com/Asio/">Asio</a> · Christopher M. Kohlhoff · Boost Software License · <span data-t>réseau d'Ableton Link</span></li>
+      <li><a href="https://kno.wled.ge">WLED</a> · <span data-t>le logiciel des contrôleurs LED que l'app pilote (non inclus)</span></li>
+      <li><a href="https://developers.deezer.com">Deezer</a> · <span data-t>genre des morceaux, en option</span></li>
+    </ul>
   </div>
 </section>
 </main>

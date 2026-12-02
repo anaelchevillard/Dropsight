@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(simd)
 import simd
+#endif
 struct Pixel {
     let zone: Int
     var u: Float          // position along the zone 0...1
@@ -374,6 +376,7 @@ public final class ShowEngine {
         // Scene cross-fades (hard cut into a drop, like a real show)
         let newKey = SceneKey(section: s.section, variant: variant, anim: variant >= 0 ? pool[variant].0 : .pool, twist: twist)
         info.scene = mega ? "mega" : "\(newKey.anim)/\(twist)"
+        info.harmony = harmony(s)?.rawValue ?? ""
         info.look = hand.look == Self.rainbow ? "Arc-en-ciel" : hand.look == Self.white ? "Blanc" : lookName
         if newKey != key {
             prevKey = key; key = newKey
@@ -605,6 +608,14 @@ public final class ShowEngine {
         }
     }
 
+    /// The harmony playing: the desk's, else one per moment, except on colours the user chose (a trio, the custom
+    /// palette, the artwork's) which are played as they are.
+    func harmony(_ s: MusicState) -> Harmony? {
+        if hand.look == Self.white || hand.look == Self.rainbow { return nil }
+        if let h = manual.harmony { return h }
+        return hand.look == nil && settings.customPalette == nil && settings.artworkPalette == nil ? .auto(s.section) : nil
+    }
+
     /// The look as the section plays it. Night theme: each moment leads with its own colour of the three, and the lead
     /// moves on every 8 bars in a chorus or a drop, 16 in a verse (variety inside one homogeneous theme).
     /// Other looks: a drop flips main / accent (back every 8 bars). Breaks stay near mono-colour.
@@ -618,6 +629,7 @@ public final class ShowEngine {
             (dom, acc, alt) = [(dom, acc, alt), (acc, alt, dom), (alt, dom, acc)][k]
         } else if s.section == .drop, Int(sectionBeats / 32) % 2 == 0 { swap(&dom, &acc) }
         if s.section == .breakdown || s.section == .intro { acc = lerp(acc, dom, 0.5) }
+        if let h = harmony(s) { (dom, acc, alt) = h.apply(dom) }
         return (dom, acc, alt)    // a track keeps its own colours all the way through: no foreign colour on drops
     }
 

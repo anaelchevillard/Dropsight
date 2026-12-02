@@ -20,6 +20,14 @@ func hsv(_ h: Float, _ s: Float, _ v: Float) -> RGB {
     return rgb + m
 }
 
+/// The same colour turned `deg` degrees round the colour wheel, its saturation times `sat` (LEDs: vivid stays vivid).
+func shiftHue(_ c: RGB, _ deg: Float, sat k: Float = 1) -> RGB {
+    let mx = max(c.x, c.y, c.z), d = mx - min(c.x, c.y, c.z)
+    guard mx > 0, d > 1e-4 else { return c }            // white, grey, black: no hue to turn
+    let h6 = mx == c.x ? (c.y - c.z) / d : mx == c.y ? 2 + (c.z - c.x) / d : 4 + (c.x - c.y) / d
+    return hsv(h6 / 6 + deg / 360, d / mx * k, mx)
+}
+
 // MARK: - OKLCH interpolation (no muddy grey between complementary colors)
 
 private func toLinear(_ c: Float) -> Float { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
