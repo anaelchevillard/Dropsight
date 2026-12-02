@@ -9,9 +9,12 @@ struct Snapshot {
     var state: MusicState
     var colors: [RGB]
     var silentInput: Double        // seconds of pure digital silence from the tap (= permission missing?)
+    var heard: Bool                // any real sound since the start
     var playerTime: Double?
     var playerDuration: Double?
     var dislikedLooks: Set<String>
+    var scene = ""                 // engine's scene playing ("anim/twist") and colour look
+    var look = ""
 }
 
 /// Audio → analyzer (or pre-analyzed timeline) → show engine → WLED / Art-Net / sACN, all on one serial queue.
@@ -33,6 +36,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
     private var recorder: SessionRecorder?
     private var lastBeat = 0
     private var zeroSince: Double?
+    private var heard = false          // a real (non-zero) sample came through since the start
     private var calibration: [Double]?
     private var lastLoud = 0.0
     // Beat This! model: re-anchors the live beat grid every 2 s from the last 30 s heard, on its own queue
@@ -141,7 +145,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
             follower = nil
             player?.stop(); player = nil
             recorder?.finish()
-            timeline = nil; vocal = nil; recorder = nil; zeroSince = nil
+            timeline = nil; vocal = nil; recorder = nil; zeroSince = nil; heard = false
         }
     }
 
@@ -183,7 +187,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
 
     private func feed(_ samples: [Float], host: Double) {
         let sr = tap.sampleRate
-        if samples.allSatisfy({ $0 == 0 }) { zeroSince = zeroSince ?? host } else { zeroSince = nil }
+        if samples.allSatisfy({ $0 == 0 }) { zeroSince = zeroSince ?? host } else { zeroSince = nil; heard = true }
         if calibration != nil {
             for (i, x) in samples.enumerated() where abs(x) > 0.2 {
                 let t = host + Double(i) / sr
@@ -286,9 +290,9 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         }
         tick += 1
         if tick % 4 == 0 {
-            let snap = Snapshot(state: st, colors: colors, silentInput: zeroSince.map { now - $0 } ?? 0,
+            let snap = Snapshot(state: st, colors: colors, silentInput: zeroSince.map { now - $0 } ?? 0, heard: heard,
                                 playerTime: player?.currentTime, playerDuration: player?.duration,
-                                dislikedLooks: engine.settings.dislikedLooks)
+                                dislikedLooks: engine.settings.dislikedLooks, scene: engine.info.scene, look: engine.info.look)
             let cb = onUpdate
             DispatchQueue.main.async { cb(snap) }
         }

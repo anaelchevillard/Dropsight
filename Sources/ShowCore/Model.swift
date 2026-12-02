@@ -139,6 +139,9 @@ public struct ManualState {
     public var scene: Int?            // scene forced by hand, index in `ShowEngine.sceneNames(section)`
     public var look: Int?             // colour trio forced by hand, index in `ShowEngine.looks`
     public var colorStrobe = false    // the held strobe flashes the look's colours instead of cold white
+    public var quantize = true        // moment, scene and colours picked by hand land on the next bar
+    public var flashAt: Double?       // analyzer time of a hand flash (one hit of the whole ceiling)
+    public var speed = 1.0            // movement speed of the scenes: 0.5 half time, 2 double time
     public init() {}
 }
 

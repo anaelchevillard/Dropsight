@@ -179,11 +179,6 @@ struct ControlsView: View {
                 Toggle("Activer", isOn: $c.hotkeysEnabled)
                 ForEach(ShowAction.allCases) { a in LabeledContent(a.label, value: "⌃⌥\(a.key)") }
             }
-            SwiftUI.Section("Ableton Link (rekordbox : bouton LINK en mode Performance ; Serato, Ableton…)") {
-                Toggle("Suivre le tempo et les temps du logiciel DJ", isOn: $c.abletonLink)
-                Text("Le tempo affiché passe à « Link » quand un logiciel DJ est connecté sur ce Mac ou le même réseau.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
             SwiftUI.Section("Contrôleur MIDI (pads + horloge MIDI pour caler le tempo sur un logiciel DJ)") {
                 Toggle("Activer", isOn: $c.midiEnabled)
                 ForEach(ShowAction.allCases) { a in
@@ -203,6 +198,13 @@ struct ControlsView: View {
                         Button(c.faderLearn == f ? "Bouge un potard…" : "Apprendre") { c.faderLearn = f }
                     }
                 }
+            }
+            SwiftUI.Section("Piloter depuis un téléphone ou une tablette") {
+                Toggle("Ouvrir la page de contrôle au réseau local", isOn: $c.webRemote)
+                Text(c.webRemote
+                     ? "Sur le même Wi-Fi, ouvre http://\(ProcessInfo.processInfo.hostName):\(WebServer.port) dans le navigateur. Tout appareil du réseau peut alors piloter le show."
+                     : "Coupé : la page n'est accessible que depuis ce Mac.")
+                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
             SwiftUI.Section("OSC (TouchOSC, logiciels VJ…)") {
                 Toggle("Activer", isOn: $c.oscEnabled)

@@ -7,7 +7,7 @@ import Network
 
 /// Live-desk actions, reachable from the UI, global hotkeys, MIDI pads and OSC.
 enum ShowAction: String, CaseIterable, Codable, Identifiable {
-    case tap, drop, notDrop, blackout, strobe, freeze, palette, keepLook
+    case tap, drop, notDrop, blackout, strobe, freeze, palette, keepLook, flash, auto
     var id: String { rawValue }
 
     var label: String {
@@ -20,6 +20,8 @@ enum ShowAction: String, CaseIterable, Codable, Identifiable {
         case .freeze: "Figer"
         case .palette: "Autres couleurs"
         case .keepLook: "Garder ces couleurs"
+        case .flash: "Flash"
+        case .auto: "Tout en auto"
         }
     }
 
@@ -33,6 +35,8 @@ enum ShowAction: String, CaseIterable, Codable, Identifiable {
         case .freeze: "F"
         case .palette: "P"
         case .keepLook: "K"
+        case .flash: "E"
+        case .auto: "A"
         }
     }
 
@@ -47,6 +51,8 @@ enum ShowAction: String, CaseIterable, Codable, Identifiable {
         case .freeze: 3
         case .palette: 35
         case .keepLook: 40
+        case .flash: 14
+        case .auto: 0
         }
     }
 }

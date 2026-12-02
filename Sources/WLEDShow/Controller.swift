@@ -41,6 +41,8 @@ final class ShowController: ObservableObject {
     @AppStorage("hotkeysEnabled") var hotkeysEnabled = true { didSet { setupControls() } }
     @AppStorage("midiEnabled") var midiEnabled = true { didSet { setupControls() } }
     @AppStorage("abletonLink") var abletonLink = true { didSet { setupControls() } }
+    @AppStorage("webRemote") var webRemote = false { didSet { startWeb() } }   // control page open to the network
+    private var webServer: WebServer?
     private var link: LinkClock?
     @AppStorage("dropBias") var dropBias = 1.0
     @AppStorage("onboarded") var onboarded = false
@@ -78,6 +80,14 @@ final class ShowController: ObservableObject {
     @Published var manualScene: Int? { didSet { let v = manualScene; pipeline.manual { m, _ in m.scene = v } } }
     @Published var manualLook: Int? { didSet { let v = manualLook; pipeline.manual { m, _ in m.look = v } } }
     @Published var colorStrobe = false { didSet { let v = colorStrobe; pipeline.manual { m, _ in m.colorStrobe = v } } }
+    @AppStorage("quantize") var quantize = true { didSet { let v = quantize; pipeline.manual { m, _ in m.quantize = v } } }
+    @Published var speed = 1.0 { didSet { let v = speed; pipeline.manual { m, _ in m.speed = v } } }
+    @Published var playingScene = ""
+    @Published var playingLook = ""
+    /// 8 memories of a hand-picked look (moment, scene, colours), recalled with one click.
+    @Published var memories: [Memory?] = Array(repeating: nil, count: 8) { didSet { save(memories, "memories") } }
+    /// Anything the hand holds right now (the "AUTO" light goes out).
+    var manualActive: Bool { manualSection != nil || manualScene != nil || manualLook != nil || blackout || strobeHold || freeze || keepLook || speed != 1 }
     private var dislikedLooks: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "dislikedLooks") ?? [])
     @Published var midiLearn: ShowAction?
     @Published var midiMap: [Int: ShowAction] = [:] { didSet { save(midiMap, "midiMap") } }
@@ -102,6 +112,8 @@ final class ShowController: ObservableObject {
         zones = load("zones") ?? []
         setups = load("setups") ?? [:]
         ccMap = load("ccMap") ?? [:]
+        memories = load("memories") ?? memories
+        let q = quantize; pipeline.manual { m, _ in m.quantize = q }
         var map: [Int: ShowAction] = load("midiMap") ?? [:]
         // Actions added in later versions get the first free pad from note 36
         for a in ShowAction.allCases where !map.values.contains(a) {
@@ -122,6 +134,7 @@ final class ShowController: ObservableObject {
         layout = ShowEngine(zones: zones)          // property observers don't run in init
         apply()
         setupControls()
+        startWeb()
         discovery.start()
         refreshApps()
         Task { await checkDevices() }
@@ -269,6 +282,8 @@ final class ShowController: ObservableObject {
     private func receive(_ s: Snapshot) {
         music = s.state
         colors = s.colors
+        if playingScene != s.scene { playingScene = s.scene }
+        if playingLook != s.look { playingLook = s.look }
         playerTime = s.playerTime
         playerDuration = s.playerDuration
         if s.dislikedLooks != dislikedLooks {
@@ -278,8 +293,9 @@ final class ShowController: ObservableObject {
         historyID += 1
         history.append(HistoryPoint(id: historyID, t: CACurrentMediaTime(), level: s.state.level, bpm: s.state.bpm, section: s.state.section))
         if history.count > 1800 { history.removeFirst(history.count - 1800) }
-        // Pure digital silence while an app is playing = the audio permission is missing
-        if s.silentInput > 4, !warnedSilence, source != "file", apps.contains(where: \.playing) {
+        // Only pure digital silence since the start, while an app plays = the audio permission is missing.
+        // (A few silent seconds once sound came through are just a pause: no warning.)
+        if s.silentInput > 8, !s.heard, !warnedSilence, source != "file", apps.contains(where: \.playing) {
             warnedSilence = true
             status = "Aucun son reçu : autorise wLED Music Show dans Réglages Système › Confidentialité › Enregistrement audio."
             showOnboarding = true
@@ -420,7 +436,39 @@ final class ShowController: ObservableObject {
             keepLook.toggle()
             let v = keepLook
             pipeline.manual { m, _ in m.lockLook = v }
+        case .flash: pipeline.manual { m, t in m.flashAt = t }
+        case .auto:
+            manualSection = nil; manualLook = nil; speed = 1
+            for a in [ShowAction.blackout, .strobe, .freeze, .keepLook] where isOn(a) { perform(a) }
         }
+    }
+
+    /// Scene pad / number key: the scene of the current moment, or back to auto when it is already the one held.
+    func toggleScene(_ i: Int) {
+        guard ShowEngine.sceneNames(manualSection ?? music.section).indices.contains(i) else { return }
+        manualScene = manualScene == i ? nil : i
+    }
+
+    /// ← / →: the scene before or after the one playing.
+    func stepScene(_ d: Int) {
+        let section = manualSection ?? music.section, n = ShowEngine.sceneNames(section).count
+        guard n > 0 else { return }
+        let cur = manualScene ?? ShowEngine.sceneIndex(section, playing: playingScene) ?? (d > 0 ? -1 : 0)
+        manualScene = ((cur + d) % n + n) % n
+    }
+
+    /// Held pads and keys: on while pressed (blackout, strobe, freeze).
+    func hold(_ a: ShowAction, _ on: Bool) { if isOn(a) != on { perform(a) } }
+
+    func store(memory i: Int) {
+        let names = ShowEngine.sceneNames(manualSection ?? music.section)
+        memories[i] = Memory(section: manualSection ?? (manualScene != nil ? music.section : nil), scene: manualScene, look: manualLook,
+                             name: manualScene.flatMap { names.indices.contains($0) ? names[$0] : nil } ?? manualSection?.rawValue ?? "Auto")
+    }
+
+    func recall(memory i: Int) {
+        guard let m = memories[i] else { return }
+        manualSection = m.section; manualScene = m.scene; manualLook = m.look
     }
 
     func resetDropBias() {
@@ -534,6 +582,22 @@ final class ShowController: ObservableObject {
         }
     }
 
+    /// The control page (the main window shows it; a phone on the Wi-Fi too when `webRemote`).
+    func startWeb() {
+        webServer = nil
+        do {
+            webServer = try WebServer(remote: webRemote) { [weak self] method, path, body, reply in
+                Task { @MainActor in
+                    guard let self else { return reply(503, "text/plain", Data()) }
+                    let (status, data) = self.web(method, path, body)
+                    reply(status, "application/json", data)
+                }
+            }
+        } catch {
+            status = "Page de contrôle : port \(WebServer.port) indisponible"
+        }
+    }
+
     func setLaunchAtLogin(_ on: Bool) {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
@@ -566,4 +630,11 @@ extension RGB {
         let n = NSColor(c).usingColorSpace(.sRGB) ?? .white
         self.init(Float(n.redComponent), Float(n.greenComponent), Float(n.blueComponent))
     }
+}
+
+struct Memory: Codable, Equatable {
+    var section: ShowCore.Section?
+    var scene: Int?
+    var look: Int?
+    var name: String
 }

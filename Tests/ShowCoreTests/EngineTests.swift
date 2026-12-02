@@ -199,6 +199,20 @@ final class EngineTests: XCTestCase {
         XCTAssertLessThan(lit.suffix(120).min()!, 0.15, "dark between the hits")
     }
 
+    /// A scene picked by hand mid-bar starts on the next bar (quantize), not at once.
+    func testHandCueWaitsForTheBar() {
+        var z = Zone(); z.ledCount = 60; z.host = "x"
+        let e = ShowEngine(zones: [z])
+        var s = MusicState(); s.bpm = 120; s.period = 0.5; s.level = 0.8; s.section = .chorus; s.sectionStart = -100
+        func frame(_ t: Double) { s.beatCount = Int(t / 0.5); s.beatTime = Double(s.beatCount) * 0.5; _ = e.render(s, at: t) }
+        for f in 0..<60 { frame(Double(f) / 60) }                     // bar 0 runs 0…2 s
+        let playing = { ShowEngine.sceneIndex(.chorus, playing: e.info.scene) }
+        let target = ((playing() ?? 0) + 1) % ShowEngine.sceneNames(.chorus).count
+        e.manual.scene = target
+        frame(1.5); XCTAssertNotEqual(playing(), target, "waits for the bar")
+        frame(2.01); XCTAssertEqual(playing(), target, "starts on the 1")
+    }
+
     /// Trance / Hard: the light copies the kick (black between kicks) even before the analyzer's own loop detector agrees.
     func testHardStyleFollowsKick() {
         var z = Zone(); z.ledCount = 60; z.host = "x"

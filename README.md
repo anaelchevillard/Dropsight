@@ -91,6 +91,7 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
 - « Audio sync » WLED (UDP 11988) pour que les effets son-réactifs intégrés à WLED suivent l'analyse du Mac.
 
 **Interface**
+- **Page de contrôle web** (dossier `Web/`, servie par l'app sur le port 8765) : l'app fait tous les calculs, la page affiche l'état et envoie les commandes. La fenêtre « Live » de l'app montre cette page. Minimaliste : aperçu du plafond, moment, tempo, 3 réglages, 4 effets (Flash, Strobe et Blackout maintenus, Drop) ; « Prendre la main » déplie le moment, l'effet, les couleurs, la vitesse (moitié / double), les 8 mémoires et « Tout remettre en auto ». Les choix à la main tombent au début de la mesure suivante (réglable). Clavier : Espace tap, Entrée drop, 1-0 effets, ← → effet, ↑ ↓ vitesse, E flash, S / B maintenus, F figer, C autres couleurs, A auto. Par défaut la page n'est accessible que depuis le Mac ; Réglages › Contrôles › « Piloter depuis un téléphone » l'ouvre au Wi-Fi (sans mot de passe : n'importe quel appareil du réseau peut alors piloter).
 - Découverte automatique des WLED (mDNS).
 - Configurations enregistrées (Salon, Soirée…).
 - Salle 3D, timeline d'analyse, barre des menus.
@@ -101,7 +102,7 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
 - Réseau surveillé toutes les 5 s (latence, Wi-Fi, limite de courant ABL du WLED) ; 30 images/s si le Wi-Fi est lent ; à l'arrêt, les LEDs sont rendues à WLED tout de suite (ou éteintes).
 - Sessions live : audio (.caf, lisible même si l'app est quittée en cours) + tes « DROP ! » / « Pas un drop » (.labels) pour mesurer la détection avec `ShowEval`. Journal : `~/Library/Logs/wLED Music Show.log`.
 - MIDI : pads avec apprentissage, horloge MIDI pour se caler sur un logiciel DJ.
-- **Ableton Link** (SDK d'Ableton, licence GPL v2+, dans `Vendor/AbletonLink`) : quand rekordbox (bouton LINK en mode Performance), Serato ou Ableton est sur la même session, les lumières suivent leur tempo, leurs temps et le « 1 » de la mesure (source du tempo affichée « Link »). L'app écoute seulement, elle ne change jamais le tempo. L'IA de tempo se met en pause ; le tap tempo et l'horloge MIDI restent prioritaires. Réglage dans Contrôles. Si tu distribues l'app, la GPL impose de fournir le code source.
+- **Ableton Link** (SDK d'Ableton, licence GPL v2+, dans `Vendor/AbletonLink`) : quand rekordbox (bouton LINK en mode Performance), Serato ou Ableton est sur la même session, les lumières suivent leur tempo, leurs temps et le « 1 » de la mesure (source du tempo affichée « Link »). L'app écoute seulement, elle ne change jamais le tempo. L'IA de tempo se met en pause ; le tap tempo et l'horloge MIDI restent prioritaires. Réglage dans Réglages › Synchro. Si tu distribues l'app, la GPL impose de fournir le code source.
 - OSC (port 9000).
 - Calibration automatique de la latence au micro (gère les enceintes Bluetooth).
 - Palette personnalisée, lancement à l'ouverture de session, accueil guidé, enregistrement des sessions.

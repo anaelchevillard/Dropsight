@@ -109,6 +109,9 @@ public final class ShowEngine {
     private var lookStart = -10.0
     private var lookTrack = -1, lookShift = 0
     private var lookName = ""
+    /// What the hand picked, as played: copied from `manual` on the next bar when quantized.
+    private var hand: (section: Section?, scene: Int?, look: Int?) = (nil, nil, nil), handBar = Int.min
+    private var flashStart = -Double.infinity, seenFlash: Double?   // hand flash, capped like the strobe
     private var themeIdx = -1, themeDue = false, tracksOnTheme = 0, lookFast = false
     private var forced: Section?, forcedAt = 0.0
     private var lastFlash = -1, lastHoldFlash = -1, flashLeft = 0, holdLeft = 0, longDrop = -1.0
@@ -214,6 +217,10 @@ public final class ShowEngine {
         // straight away, as long as the kick is actually playing (breaks keep the normal scenes)
         if s.style == "Trance / Hard", s.kickDensity >= 0.5 { s.drive = max(s.drive, 1) }
         let period = s.bpm > 0 ? s.period : 0.5
+        let barNow = Int(floor(Double(s.beatCount + Int(max(0, (t - s.beatTime) / period)) - s.downbeat) / 4))
+        if !manual.quantize || s.bpm == 0 || barNow != handBar { hand = (manual.section, manual.scene, manual.look) }
+        handBar = barNow
+
         if let d = manual.dropAt {
             if t - d < 16 * period, t >= d {
                 s.section = .drop; s.sectionStart = d
@@ -221,7 +228,7 @@ public final class ShowEngine {
             } else if t - d >= 16 * period { manual.dropAt = nil }
         }
         // Moment forced from the desk: it starts when picked; a forced build-up grows over 4 bars
-        if manual.section != forced { forced = manual.section; forcedAt = t }
+        if hand.section != forced { forced = hand.section; forcedAt = t }
         if let f = forced, f != s.section || s.sectionStart > forcedAt {
             s.section = f; s.sectionStart = forcedAt
             s.sectionStartBeat = s.beatCount - Int(max(0, s.time - forcedAt) / period)
@@ -275,7 +282,8 @@ public final class ShowEngine {
         // Strips playing against each other, per block: together, odd strips reversed, staggered, middle strip mirrored.
         // Together for the first 8 bars of a drop (unity hits).
         let desync = s.section == .drop && sectionBeats < 32 ? 0 : [0, 1, 2, 4][(block + s.trackSeed) % 4]
-        if let k = manual.scene { variant = min(max(0, k), Self.anims(s.section).count - 1); twist = 0 }
+        if let k = hand.scene { variant = min(max(0, k), Self.anims(s.section).count - 1); twist = 0 }
+        if manual.speed == 2 { twist = (twist & ~6) | 2 } else if manual.speed == 0.5 { twist = (twist & ~6) | 6 }   // hand speed, every scene
         updateLook(s, t: t)
 
         let lookK = Float(min(1, max(0, (t - lookStart) / (lookFast ? 0.4 : 6))))   // 6 s to flow over the ceiling, or on the drop
@@ -379,6 +387,10 @@ public final class ShowEngine {
         var frame = [RGB](repeating: .zero, count: pixels.count)
         let white = RGB(1, 1, 1)
         var holdOn = false, holdColor = coldWhite
+        // hand flash: a short hit, never faster than the flash cap (MIDI / OSC / keys hammered); calm profiles: a soft glow
+        if let f = manual.flashAt, f != seenFlash { seenFlash = f; if f - flashStart >= 1 / director.maxFlashHz { flashStart = f } }
+        let softFlash = !director.strobeAllowed
+        let flash = t >= flashStart ? Float(exp(-(t - flashStart) / (softFlash ? 0.4 : 0.12))) * (softFlash ? 0.5 : 1) : 0
         if manual.strobeHold {
             let idx = Int(t * min(director.maxFlashHz, 2 + 8 * Double(settings.strobe)))
             if manual.colorStrobe { holdColor = [dom, acc, to.alt][idx % 3] }
@@ -418,12 +430,13 @@ public final class ShowEngine {
                 let run = hsv(frac(Double(p.h) * 0.5 + Double(lnI) / 3 + absBeats / 2), 1, 0.35)   // rainbow racing between flashes
                 col = fr > 0 && frac(x) < 0.4 ? flash : run
             }
+            if flash > 0 { col = pointwiseMax(col, (softFlash ? dom : themeFlash) * flash) }
             if manual.strobeHold { col = director.strobeAllowed ? (holdOn ? holdColor : .zero) : dom * (holdOn ? 1 : 0.1) }
             frame[p.index] = col.clamped(lowerBound: .zero, upperBound: white)
         }
 
         // Light budget: the room is never flooded, except for the short "big moments"
-        let bigMoment = mega || (s.section == .drop && (c.sinceSection < 0.4 || phraseHit(c) > 0.3)) || c.crash > 0.5 || manual.strobeHold || rate > 0 || c.sinceImpact < 0.3
+        let bigMoment = mega || (s.section == .drop && (c.sinceSection < 0.4 || phraseHit(c) > 0.3)) || c.crash > 0.5 || manual.strobeHold || rate > 0 || c.sinceImpact < 0.3 || flash > 0.05
         var budget: Float = switch s.section {
         case .silence: 0
         case .intro, .breakdown: 0.10
@@ -497,7 +510,7 @@ public final class ShowEngine {
     /// One look per track, picked from the families that fit its feel, then kept.
     private func updateLook(_ s: MusicState, t: Double) {
         var target: Look
-        if let i = manual.look, Self.palette.indices.contains(i) {
+        if let i = hand.look, Self.palette.indices.contains(i) {
             target = (Self.palette[i].0, Self.palette[i].1, Self.palette[i].2)
         } else if let p = settings.customPalette, p.count >= 2 {
             target = (p[0], p[1], p.count > 2 ? p[2] : p[1])
@@ -564,7 +577,7 @@ public final class ShowEngine {
     /// Other looks: a drop flips main / accent (back every 8 bars). Breaks stay near mono-colour.
     private func palette(_ l: Look, _ s: MusicState, sectionBeats: Float) -> Look {
         var (dom, acc, alt) = l
-        if settings.setTheme, manual.look == nil, settings.customPalette == nil, settings.artworkPalette == nil {
+        if settings.setTheme, hand.look == nil, settings.customPalette == nil, settings.artworkPalette == nil {
             let base = switch s.section { case .chorus: 1; case .drop: 2; default: 0 }
             let step: Float = s.section == .drop || s.section == .chorus ? 32 : s.section == .verse ? 64 : .infinity
             // + tracks played on the theme: each track leads with another colour (an analyzer restart keeps it)
@@ -585,6 +598,12 @@ public final class ShowEngine {
     }
 
     /// Names of the scenes a section can play, for the desk (same order as `anims`).
+    /// Index in `sceneNames(section)` of the scene `info.scene` says is playing (nil for a borrowed or breather scene).
+    public static func sceneIndex(_ section: Section, playing: String) -> Int? {
+        let name = playing.split(separator: "/").first.map(String.init)
+        return anims(section).firstIndex { "\($0)" == name }
+    }
+
     public static func sceneNames(_ s: Section) -> [String] {
         anims(s).map { a in
             switch a {
@@ -702,13 +721,18 @@ public final class ShowEngine {
         if speed == 2 {     // shapes driven by the beat phase run twice per beat
             c.phase = frac(Double(c.phase) * 2); c.pulse = Float(exp(-Double(c.phase) * c.period / 0.3))
             c.barPhase = frac(Double(c.barPhase) * 2)
+        } else if speed == 0.5 {    // and once every two beats
+            let hb = (Double(c.beatIdx) + Double(c.phase)) / 2
+            c.phase = frac(hb); c.beatIdx = Int(floor(hb)); c.pulse = Float(exp(-Double(c.phase) * c.period * 2 / 0.3))
+            c.barBeat = (c.barBeat + 4 * abs(c.bar % 2)) / 2
+            c.barPhase = (Float(abs(c.bar % 2)) + c.barPhase) / 2
         }
         if tw & 32 != 0 { (c.dom, c.acc, c.alt) = (c.acc, c.alt, c.dom) }
         var (base, accent, fx) = layers(c, p, key)
         if tw & 8 != 0 { let g = 0.3 + 0.7 * c.pulse; base *= g; accent *= g }                   // breathes on the beat
         if tw & 16 != 0, c.barBeat == 0 { fx += c.acc * c.pulse * c.pulse * 0.5 }               // a flash on every 1
         // kick-loop tracks: the moving scene only shows on the kicks (black in between), or plain kick copying
-        if c.drive > 0.6, manual.scene == nil, key.variant >= 0, [.verse, .chorus, .drop].contains(key.section) {
+        if c.drive > 0.6, hand.scene == nil, key.variant >= 0, [.verse, .chorus, .drop].contains(key.section) {
             if tw & 64 != 0 { (base, accent, fx) = follow(c, p, key) }
             else { let g = c.kickDip * c.kickDip; base *= g; accent *= g; fx *= g }
         }

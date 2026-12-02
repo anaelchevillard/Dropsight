@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>wLED Music Show</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="now">
+      <h1 id="moment">Show arrêté</h1>
+      <p id="detail"></p>
+    </div>
+    <div class="tempo">
+      <span class="beats" id="beats"><i></i><i></i><i></i><i></i></span>
+      <span id="bpm">—</span><small id="tempoSrc"></small>
+    </div>
+    <button id="run" class="primary">Lancer</button>
+  </header>
+
+  <canvas id="ceiling"></canvas>
+
+  <section class="faders">
+    <label>Luminosité <input type="range" id="brightness" min="0.05" max="1" step="0.01"></label>
+    <label title="À gauche plus de LEDs allumées, à droite la pièce reste noire entre les coups">Obscurité <input type="range" id="darkness" min="0" max="1" step="0.01"></label>
+    <label title="Combien de flashs le show automatique se permet">Strobe auto <input type="range" id="strobe" min="0" max="1" step="0.01"></label>
+  </section>
+
+  <section class="quick">
+    <button data-press="flash" title="E">Flash</button>
+    <button data-hold="strobe" title="S · maintenir">Strobe</button>
+    <button data-hold="blackout" title="B · maintenir">Blackout</button>
+    <button data-press="drop" class="drop" title="Entrée">Drop</button>
+  </section>
+
+  <details id="more">
+    <summary>Prendre la main <span id="manualTag"></span></summary>
+
+    <div class="row"><h2>Moment</h2><div class="chips" id="moments"></div></div>
+    <div class="row"><h2>Effet</h2><div class="chips" id="scenes"></div></div>
+    <div class="row"><h2>Couleurs</h2><div class="swatches" id="looks"></div></div>
+    <div class="row"><h2>Vitesse</h2>
+      <div class="chips" id="speed"><button data-speed="0.5">Moitié</button><button data-speed="1">Normale</button><button data-speed="2">Double</button></div>
+    </div>
+    <div class="row"><h2>Mémoires</h2><div class="chips" id="memories"></div></div>
+    <div class="row last">
+      <label class="check"><input type="checkbox" id="quantize"> Attendre le début de la mesure</label>
+      <button id="auto">Tout remettre en auto</button>
+    </div>
+    <p class="hint">Sur Auto, la musique décide. Une mémoire vide enregistre ce qui est choisi ; pleine, elle le rappelle (clic droit pour l'effacer).
+      Clavier : Espace tap · Entrée drop · 1-0 effets · ← → effet · E flash · S/B maintenus · F figer · C autres couleurs · A auto.</p>
+  </details>
+
+  <footer>
+    <select id="source" aria-label="Source du son"></select>
+    <button id="pickFile" hidden>Choisir un fichier…</button>
+    <button id="demo" hidden>Démo</button>
+    <span id="status"></span>
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

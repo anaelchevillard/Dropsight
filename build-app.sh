@@ -41,6 +41,8 @@ mkdir -p "$APP/Contents/Resources"
 cp -R Models/BeatThis.mlmodelc Models/BeatThis-LICENSE.txt "$APP/Contents/Resources/"
 # Discogs-EffNet music style model (Core ML)
 cp -R Models/EffNetDiscogs.mlmodelc Models/EffNetDiscogs-LICENSE.txt "$APP/Contents/Resources/"
+# Control page (served by the app, shown in its window)
+cp -R Web "$APP/Contents/Resources/"
 xattr -cr "$APP"
 
 if [ -n "${SIGN_IDENTITY:-}" ]; then
