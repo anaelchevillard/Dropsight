@@ -71,6 +71,7 @@ public struct Timeline {
             }
             let beats = (states[d].sectionStart - states[i].time) / states[i].period
             states[i].dropETA = beats <= 64 ? beats : .infinity
+            states[i].dropKnown = beats <= 64
         }
     }
 

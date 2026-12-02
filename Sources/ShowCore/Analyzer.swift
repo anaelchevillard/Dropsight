@@ -37,6 +37,7 @@ public struct MusicState {
     public var sectionStartBeat = 0
     public var buildup: Float = 0            // build-up progress 0...1
     public var dropETA = Double.infinity     // beats until the expected drop
+    public var dropKnown = false             // dropETA is the real drop (file analysed ahead), not a live guess
     public var stop = false                  // sudden silence inside a build-up ("the stop before the drop")
     public var mood: Mood = .chill
     public var minor = false

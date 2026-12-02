@@ -63,6 +63,7 @@ details[open] summary::before { content: "▾ "; }
 .swatches button span { flex: 1; }
 .swatches button.on { border-color: var(--text); }
 .swatches button.live { border-color: var(--dim); }
+.swatches button.rainbow { background: linear-gradient(90deg, #f33, #fa0, #ee0, #3e3, #0cf, #36f, #c3f); }
 .swatches button.auto { width: auto; padding: 0 10px; border: 1px solid var(--line); font-size: 12px; align-items: center; }
 .swatches button.auto.on { background: var(--text); color: #000; }
 .check { display: flex; align-items: center; gap: 8px; color: var(--dim); }

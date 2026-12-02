@@ -117,7 +117,7 @@ public final class ShowEngine {
     private var lastFlash = -1, lastHoldFlash = -1, flashLeft = 0, holdLeft = 0, longDrop = -1.0
     // "Mega drop": the one full-on, all-colours dazzle, kept for the biggest drop of a track and rare over the night
     private var buildPeak: Float = 0, buildLength: Float = 0
-    private var lightAvg: Float = 0.2
+    private var lightAvg: Float = 0.2, smoothScale: Float = 1
     private var wide = 0.0, quiet = 0.0      // seconds of "whole ceiling lit" / "nothing on" while music plays
     private var megaChecked = -1.0, megaStart: Double?, lastMega = -1e9, megaTrack = -1
 
@@ -151,6 +151,8 @@ public final class ShowEngine {
     /// Families let the track's feel pick: techno → acid / ice / deep, chill → sunset / deep / candy, euphoric → neon / candy.
     /// Order matters: skipped looks are remembered by index.
     public static let looks: [(RGB, RGB, RGB)] = palette.map { ($0.0, $0.1, $0.2) }
+    /// `manual.look` value for the rainbow: every colour of the wheel along the strips instead of a trio.
+    public static let rainbow = -1
     static let palette: [(RGB, RGB, RGB, Family)] = [
         (hex(0xFF1493), hex(0x00E5FF), hex(0xFFE600), .neon), (hex(0xFFD000), hex(0xFF00A0), hex(0x00E5FF), .candy),
         (hex(0x7CFF00), hex(0x8000FF), hex(0xFF1493), .acid), (hex(0x00FF60), hex(0xFF2D95), hex(0xFFD000), .neon),
@@ -247,7 +249,9 @@ public final class ShowEngine {
         // a fast loud track) = 4-bar blocks A B A C and a variation every bar (half bar on slow tracks).
         // C = the surprise, borrowed from the neighbouring moment. The contrast is the point: calm makes the peak hit.
         let pace = Self.pace(s, sectionBeats: sectionBeats)
-        let (varyBars, blockBars) = pace < 0.25 ? (0, 0) : pace < 0.5 ? (8, 16) : pace < 0.75 ? (4, 8) : pace < 0.95 ? (1, 4) : (1, 2)
+        var (varyBars, blockBars) = pace < 0.25 ? (0, 0) : pace < 0.5 ? (8, 16) : pace < 0.75 ? (4, 8) : pace < 0.95 ? (1, 4) : (1, 2)
+        // A drop lasts minutes: a change every bar there (direction, colours, speed, scene) tires the eyes. 4 / 8 bars.
+        if s.section == .drop, varyBars > 0 { varyBars = max(varyBars, 4); blockBars = max(blockBars, 8) }
         let secBeats = max(0, beatIdx - s.sectionStartBeat)
         let varyBeats = varyBars == 1 && (4 * period > 3 || pace >= 0.95) ? 2 : 4 * varyBars
         let block = blockBars == 0 ? 0 : secBeats / (4 * blockBars)
@@ -262,7 +266,7 @@ public final class ShowEngine {
             let ids = range.filter { $0 != ex }
             guard !ids.isEmpty else { return range.lowerBound }
             let total = ids.reduce(0) { $0 + pool[$1].1 }
-            var r = Int(mix64(UInt64(s.trackSeed) &* 0x9E37_79B9 &+ UInt64(i) &+ UInt64(s.section.hashValue & 0xFFFF) << 20) % UInt64(total))
+            var r = Int(mix64(UInt64(s.trackSeed) &* 0x9E37_79B9 &+ UInt64(i) &+ UInt64(Section.allCases.firstIndex(of: s.section)!) << 20) % UInt64(total))
             for j in ids { r -= pool[j].1; if r < 0 { return j } }
             return ids[0]
         }
@@ -274,10 +278,10 @@ public final class ShowEngine {
             switch varyBars > 4 ? (v % 2) * 1 : v % 4 {
             case 1: twist = 1                                   // the other way
             case 2: twist = 32                                  // colours turned
-            case 3: twist = 2 | 8                               // the fill into the next block: double speed, on the beat
+            case 3: twist = s.section == .drop ? 8 : 2 | 8      // the fill into the next block: double speed, on the beat (drop: no double-time flicker)
             default: break
             }
-            if (occ > 0 && pace >= 0.5) || s.section == .drop { twist |= 16 }   // back again (and every drop): a flash on every 1
+            if occ > 0 && pace >= 0.5 && s.section != .drop { twist |= 16 }   // back again: a flash on every 1
         }
         // Strips playing against each other, per block: together, odd strips reversed, staggered, middle strip mirrored.
         // Together for the first 8 bars of a drop (unity hits).
@@ -296,7 +300,9 @@ public final class ShowEngine {
         let accel: Double = s.section == .buildup ? (progress < 0.5 ? 1 : progress < 0.8 ? 2 : 4) : 1
         let sub = Float((beats * accel).truncatingRemainder(dividingBy: 1))
         // last bar before a phrase ends: in a long build, a short burst every 4 bars instead of a minute of strobe
-        let buildEnd = s.section == .buildup && progress >= 0.85 && s.dropETA <= 4 && !s.stop && !(settings.blackoutBeforeDrop && s.dropETA <= 1)
+        // Only when the drop is known (file analysed ahead): live, the countdown is a guess and a DJ who holds the
+        // drop back left the room with flashes for nothing. Live, the strobe waits for the drop itself.
+        let buildEnd = s.section == .buildup && s.dropKnown && progress >= 0.85 && s.dropETA <= 4 && !s.stop && !(settings.blackoutBeforeDrop && s.dropETA <= 1)
         // After a real build-up (decided at the start of the drop, below) the drop strobe lasts 12 beats (~5 s), else 4
         let dropStrobeBeats: Double = longDrop == s.sectionStart ? 12 : 4
         let dropStart = s.section == .drop && t - s.sectionStart > 0.35 && t - s.sectionStart < 0.35 + dropStrobeBeats * period
@@ -305,7 +311,7 @@ public final class ShowEngine {
         let driving = s.drive > 0.6 && [.verse, .chorus, .drop].contains(s.section)
         let impactStrobe = t - s.lastImpact > 0.3 && t - s.lastImpact < 0.3 + 2 * period && s.drive > 0.3
         let barEnd = driving && barBeat == 3 && bar % 4 == 3
-            || s.section == .drop && sectionBeats >= 32 && sectionBeats.truncatingRemainder(dividingBy: 32) < 1   // every 8 bars of a drop
+
         // Mega drop: decided once, a quarter second into a drop. Needs a long build that went all the way, a loud drop,
         // a club / festival profile, no other one on this track and none in the last 10 minutes.
         switch s.section {
@@ -331,7 +337,7 @@ public final class ShowEngine {
         // A white flash lasts one frame; a colour flash two, or the eye can't tell the colour.
         let flashIdx = Int((Double(beatIdx) + Double(phase)) * max(rate, 0.5))
         let themeFlash = [dom, acc, to.alt].first { !isRed($0) } ?? coldWhite     // never saturated red
-        let seq: [RGB] = (buildEnd ? [coldWhite] : settings.setTheme ? [themeFlash, coldWhite] : [dom, acc, to.alt, coldWhite]).map { isRed($0) ? coldWhite : $0 }
+        let seq: [RGB] = (buildEnd ? [coldWhite] : settings.setTheme || s.section == .drop ? [themeFlash, coldWhite] : [dom, acc, to.alt, coldWhite]).map { isRed($0) ? coldWhite : $0 }
         let strobeColor = seq[flashIdx % seq.count]
         if rate > 0, flashIdx != lastFlash { lastFlash = flashIdx; flashLeft = strobeColor == coldWhite ? 1 : 2 }
         let strobeOn = rate > 0 && flashLeft > 0
@@ -354,7 +360,8 @@ public final class ShowEngine {
             s: s, t: t, dom: dom, acc: acc, alt: to.alt, mb: half ? absBeats / 2 : absBeats, period: period, beats: beats, phase: phase,
             beatIdx: beatIdx, barBeat: barBeat, bar: bar, barPhase: (Float(barBeat) + phase) / 4,
             // Slow-ish envelopes: light swells and fades instead of blinking (easier on the eyes over a long night)
-            pulse: Float(exp(-Double(phase) * period / (s.section == .drop ? 0.12 : 0.3))),   // drops: hard hits
+            // drops: hard hits for 16 bars, then softer (a whole ceiling blinking black / full for minutes tires the eyes)
+            pulse: Float(exp(-Double(phase) * period / (s.section == .drop ? (sectionBeats < 64 ? 0.12 : 0.2) : 0.3))),
             kick: s.kickStrength * Float(exp(-sinceKick / 0.25)),
             kickDip: sinceKick < 1 ? Float(exp(-sinceKick / 0.2)) : 0,
             snare: s.snareStrength * Float(exp(-(t - s.lastSnare) / 0.18)),
@@ -374,10 +381,10 @@ public final class ShowEngine {
         // Scene cross-fades (hard cut into a drop, like a real show)
         let newKey = SceneKey(section: s.section, variant: variant, anim: variant >= 0 ? pool[variant].0 : .pool, twist: twist)
         info.scene = "\(newKey.anim)/\(twist)"
-        info.look = lookName
+        info.look = hand.look == Self.rainbow ? "Arc-en-ciel" : lookName
         if newKey != key {
             prevKey = key; key = newKey
-            transitionStart = s.section == .drop ? -10 : t
+            transitionStart = s.section == .drop && prevKey?.section != .drop ? -10 : t   // hard cut into the drop only
             transitionStyle = Int(mix64(UInt64(beatIdx) &+ 7) % 4)
         }
         let fade = Float(min(1, (t - transitionStart) / max(0.5, period)))   // one beat
@@ -409,6 +416,10 @@ public final class ShowEngine {
                 let k = max(0, min(1, lookK * 1.6 - p.h * 0.6))
                 cp.dom = mixOKLCH(from.dom, to.dom, k); cp.acc = mixOKLCH(from.acc, to.acc, k); cp.alt = mixOKLCH(from.alt, to.alt, k)
             }
+            if hand.look == Self.rainbow {   // the whole wheel along the strips, turning slowly; the 3 colours a third apart
+                let h = frac(Double(p.h) * 0.5 + Double(p.strip) / 3 + t / 12)
+                cp.dom = hsv(h, 1, 1); cp.acc = hsv(frac(Double(h) + 1.0 / 3), 1, 1); cp.alt = hsv(frac(Double(h) + 2.0 / 3), 1, 1)
+            }
             var col = shade(cp, p, key)
             if fade < 1, let pk = prevKey {
                 var c2 = cp; c2.s.section = pk.section
@@ -438,12 +449,12 @@ public final class ShowEngine {
         // Light budget: the room is never flooded, except for the short "big moments"
         let bigMoment = mega || (s.section == .drop && (c.sinceSection < 0.4 || phraseHit(c) > 0.3)) || c.crash > 0.5 || manual.strobeHold || rate > 0 || c.sinceImpact < 0.3 || flash > 0.05
         var budget: Float = switch s.section {
-        case .silence: 0
+        case .silence: 0.04
         case .intro, .breakdown: 0.10
         case .verse: 0.15
         case .chorus: 0.25
         case .buildup: 0.08 + 0.4 * progress
-        case .drop: 0.7          // the drop hits from start to end
+        case .drop: sectionBeats < 64 ? 0.7 : 0.45   // full power for 16 bars, then a level the eyes can hold
         }
         budget = bigMoment ? 1 : budget * (1.5 - dark)
         // The budget holds the light averaged over ~1 s: a short hit on the beat can go full, lasting light can't.
@@ -455,7 +466,7 @@ public final class ShowEngine {
         let raw = scaleFor(frame)
         // Never nothing while music plays: when the scene stays near black, a few segments pulse on the beat.
         let playing = s.level > 0.15 && s.section != .silence && !s.stop && !manual.blackout
-            && !(s.section == .buildup && settings.blackoutBeforeDrop && s.dropETA <= 1)
+            && !(s.section == .buildup && settings.blackoutBeforeDrop && s.dropKnown && s.dropETA <= 1)
         let peak = frame.reduce(Float(0)) { max($0, max($1.x, $1.y, $1.z)) } * raw
         quiet = playing && peak < 0.12 ? quiet + dt : 0
         if quiet > 0.5 {
@@ -466,7 +477,12 @@ public final class ShowEngine {
         // No long even wash: when most of the ceiling stays lit for more than ~1 s, even dimly (trails included: eyes
         // used to the dark see it all), the light gathers into a few slow-moving patches and the rest goes black.
         let gather = bigMoment ? 0 : Float(min(1, max(0, (wide - 0.75) / 0.5)))
-        let scale = scaleFor(frame)
+        // The budget eases in and out (a crash or a phrase start used to switch it full / dim from one frame to the next);
+        // only deliberate flashes and the drop's first hit jump.
+        let target = scaleFor(frame)
+        let jump = rate > 0 || mega || manual.strobeHold || flash > 0.05 || (s.section == .drop && c.sinceSection < 0.4)
+        smoothScale = jump ? target : smoothScale + (target - smoothScale) * Float(min(1, dt / (target > smoothScale ? 0.15 : 0.5)))
+        let scale = smoothScale
         lightAvg += (avgOf(frame) - lightAvg) * Float(min(1, dt / 0.8))
 
         // Per-60-fps-frame fade of what was lit: trails behind moving shapes (frame-rate independent)
@@ -616,8 +632,8 @@ public final class ShowEngine {
             case .stack: "Mesure comptée"; case .trio: "Trio"
             case .rise: "Remplissage"; case .scanner: "Scanner"; case .ladder: "Échelle"; case .squeeze: "Étau"; case .closing: "Fermeture"
             case .slam: "Claque"; case .sweep: "Barre qui traverse"; case .burst: "Éclatement"; case .zipper: "Fermeture éclair"
-            case .roll: "Roulement"; case .chase8: "Poursuite croches"; case .blocks: "Blocs"; case .snakeFast: "Serpent rapide"
-            case .shock: "Onde de choc"; case .rainFast: "Pluie rapide"
+            case .roll: "Roulement"; case .chase8: "Poursuite des bandes"; case .blocks: "Blocs"; case .snakeFast: "Serpent rapide"
+            case .shock: "Onde de choc"; case .rainFast: "Pluie rapide"; case .wells: "Puits de lumière"
             }
         }
     }
@@ -628,9 +644,9 @@ public final class ShowEngine {
         case .silence: [.pool]
         case .intro, .breakdown: [.pool, .slowWave, .slowBeam, .stars, .plasma, .aurora, .drift]
         case .verse: [.comet, .ripple, .wave, .segments, .snake, .rain, .bounce, .checker, .eq]
-        case .chorus: [.wave2, .chase, .mirrorBeam, .segments2, .converge, .pingpong, .spiral, .wipe, .stack, .trio, .eq]
+        case .chorus: [.wave2, .chase, .mirrorBeam, .segments2, .converge, .pingpong, .spiral, .wipe, .stack, .trio, .eq, .wells]
         case .buildup: [.rise, .scanner, .ladder, .squeeze, .closing]
-        case .drop: [.slam, .sweep, .burst, .zipper, .roll, .chase8, .snakeFast, .shock, .rainFast, .blocks]
+        case .drop: [.slam, .sweep, .burst, .zipper, .roll, .chase8, .snakeFast, .shock, .rainFast, .blocks, .wells]
         }
     }
 
@@ -800,8 +816,8 @@ public final class ShowEngine {
         let gain = Self.gain[anim] ?? 1
         let lvl0: Float, fx: RGB
         switch key.section {
-        case .silence:
-            return (.zero, .zero, .zero)
+        case .silence:    // no music: a very soft pool of light drifting, so the room is never dead
+            lvl0 = 0.12; fx = .zero
         case .intro, .breakdown:
             lvl0 = (0.15 + 0.35 * s.level) * breath; fx = .zero
         case .verse:
@@ -809,7 +825,7 @@ public final class ShowEngine {
         case .chorus:
             lvl0 = 0.35 + 0.45 * s.level; fx = c.acc * c.crash * 0.6
         case .buildup:
-            if s.stop || (c.blackoutBeforeDrop && s.dropETA <= 1 && s.buildup > 0.4) { return (.zero, .zero, .zero) }
+            if s.stop || (c.blackoutBeforeDrop && s.dropKnown && s.dropETA <= 1 && s.buildup > 0.4) { return (.zero, .zero, .zero) }
             let pr = s.buildup
             let calm: Float = (s.dropETA < 4 ? max(0.25, Float(s.dropETA) / 4) : 1) * gain     // hold back before the drop
             let tint = lerp(c.dom, white, pr * 0.35)                                // a touch of cold white, never a white wash
@@ -984,17 +1000,22 @@ public final class ShowEngine {
                 }
                 return ((even ? c.dom : c.acc) * punch * lvl, .zero, .zero)
             }()
-        case .chase8:     // every 8th note a different strip, full length
-            {
-                let e8 = c.beatIdx * 2 + (c.phase < 0.5 ? 0 : 1)
-                let f = c.phase < 0.5 ? c.phase * 2 : c.phase * 2 - 1
-                return (pal(c, e8 / 3) * (ln == e8 % 3 ? exp(-f * 3) * lvl : 0), .zero, .zero)
-            }()
+        case .chase8:     // every beat a different strip, full length (on 8th notes it was 4 flashes a second: tiring)
+            { (pal(c, c.beatIdx / 3) * (ln == c.beatIdx % 3 ? exp(-c.phase * 3) * lvl : 0), .zero, .zero) }()
         case .blocks:     // two-colour blocks swapping hard on the beat
             {
                 let b = Int(p.h * 5) + ln + c.beatIdx
                 let k = sin(.pi * frac(Double(p.h * 5))) * (0.2 + 0.8 * punch)
                 return ((b % 2 == 0 ? c.dom : c.acc) * k * lvl, .zero, .zero)
+            }()
+        case .wells:      // wells of light: the strips cut into hard-edged blocks shuffled in 3 groups (new shuffle every
+            {             // 4 bars), one group lit per beat: every block comes back within a few beats, never two in a row
+                let blk = min(p.segs - 1, Int(p.u * Float(p.segs))) + 32 * p.zone
+                func lit(_ b: Int) -> Bool {
+                    let group = Int(hash01(blk, UInt64(max(0, b) >> 4) &+ UInt64(c.s.trackSeed) << 20) * 3)
+                    return group == (b + b / 3) % 3            // 0 1 2 1 2 0 2 0 1…: never the same group twice in a row
+                }
+                return lit(c.beatIdx) && !lit(c.beatIdx - 1) ? (c.dom * lvl, .zero, .zero) : (.zero, .zero, .zero)
             }()
         case .snakeFast:  // a snake round the whole cable every bar
             { let (k, behind) = snake(c, p, beatsPerLap: 4); return (lerp(c.acc, c.dom, min(1, behind * 6)) * k * lvl, c.alt * k * c.kick * 0.5, .zero) }()
@@ -1088,7 +1109,7 @@ public final class ShowEngine {
         .wipe: 1.40, .stack: 0.82, .trio: 0.80,
         .rise: 0.81, .scanner: 1.32, .ladder: 1.14, .squeeze: 0.92, .closing: 0.90,
         .slam: 1.17, .sweep: 0.90, .burst: 1.05, .zipper: 0.60, .roll: 0.77, .chase8: 1.21, .snakeFast: 1.42, .shock: 1.02,
-        .rainFast: 0.85, .blocks: 1.33,
+        .rainFast: 0.85, .blocks: 1.33, .wells: 0.5,
     ]
 
     private func pal(_ c: Ctx, _ i: Int) -> RGB { [c.dom, c.acc, c.alt][(i % 3 + 3) % 3] }
@@ -1133,7 +1154,7 @@ enum Anim {
     case comet, ripple, wave, segments, snake, rain, bounce, checker, eq
     case wave2, chase, mirrorBeam, segments2, converge, pingpong, spiral, wipe, stack, trio
     case rise, scanner, ladder, squeeze, closing
-    case slam, sweep, burst, zipper, roll, chase8, blocks, snakeFast, shock, rainFast
+    case slam, sweep, burst, zipper, roll, chase8, blocks, snakeFast, shock, rainFast, wells
 }
 
 func frac(_ x: Double) -> Float { Float(x - floor(x)) }

@@ -134,7 +134,8 @@ final class EngineTests: XCTestCase {
                     ends[2 * i + 1] = max(ends[2 * i + 1], c[r.upperBound - 3..<r.upperBound].map { max($0.x, $0.y, $0.z) }.max()!)
                 }
             }
-            XCTAssertTrue(ends.allSatisfy { $0 > 0.2 }, "seed \(seed): ends \(ends)")
+            // > 0.15: after its first 16 bars a drop settles to a softer level
+            XCTAssertTrue(ends.allSatisfy { $0 > 0.15 }, "seed \(seed): ends \(ends) \(e.info.scene)")
         }
     }
 
@@ -199,6 +200,103 @@ final class EngineTests: XCTestCase {
         XCTAssertLessThan(lit.suffix(120).min()!, 0.15, "dark between the hits")
     }
 
+    /// Live, the end of a build is a guess: no strobe until the drop really lands. Known ahead (file): strobe.
+    func testNoStrobeOnAGuessedDrop() {
+        var z = Zone(); z.ledCount = 60; z.host = "x"
+        for known in [false, true] {
+            let e = ShowEngine(zones: [z])
+            var s = MusicState(); s.bpm = 120; s.period = 0.5; s.level = 0.8; s.section = .buildup
+            s.sectionStart = -30; s.sectionStartBeat = -60; s.buildup = 0.95; s.dropETA = 3; s.dropKnown = known
+            var strobed = false
+            for f in 0..<90 {
+                let t = Double(f) / 60
+                s.beatCount = Int(t / 0.5); s.beatTime = Double(s.beatCount) * 0.5
+                _ = e.render(s, at: t); strobed = strobed || e.info.strobe
+            }
+            XCTAssertEqual(strobed, known, known ? "known drop: build-end strobe" : "guessed drop: no strobe")
+        }
+    }
+
+    /// A long drop changes its look every 4 bars at most (it used to change every bar: tiring), and its light
+    /// never jumps from dim to full outside the beats themselves.
+    func testDropIsEasyOnTheEyes() {
+        var z = Zone(); z.ledCount = 120; z.host = "x"
+        let e = ShowEngine(zones: z.split(into: 3))
+        var s = MusicState(); s.bpm = 128; s.period = 60.0 / 128; s.level = 0.9; s.section = .drop; s.drive = 0.2
+        s.sectionStart = 0; s.sectionStartBeat = 0
+        var changes = 0, last = "", jumps = 0, prev: Float = 0
+        for f in 0..<(80 * 60) {                      // 80 s ≈ 170 beats
+            let t = Double(f) / 60
+            s.beatCount = Int(t / s.period); s.beatTime = Double(s.beatCount) * s.period
+            s.lastKick = s.beatTime; s.kickStrength = 1
+            if s.beatCount % 32 == 0 { s.lastCrash = s.beatTime }
+            let c = e.render(s, at: t), m = c.reduce(Float(0)) { $0 + max($1.x, $1.y, $1.z) } / Float(c.count)
+            if s.beatCount >= 64 && s.beatCount < 160 {            // bars 16…40
+                if e.info.scene != last { changes += 1 }
+                if t - s.beatTime > 0.1, m - prev > 0.15 { jumps += 1 }   // light jumping up between kicks
+            }
+            last = e.info.scene; prev = m
+        }
+        XCTAssertLessThanOrEqual(changes, 7, "a change every 4 bars at most")
+        XCTAssertEqual(jumps, 0, "no sudden brightening between the kicks")
+    }
+
+    /// Wells of light: hard-edged blocks, a new set on every beat, never a block lit two beats in a row.
+    func testWellsOfLight() {
+        var z = Zone(); z.ledCount = 64; z.host = "x"
+        let e = ShowEngine(zones: [z])
+        e.manual.section = .drop; e.manual.scene = ShowEngine.sceneNames(.drop).firstIndex(of: "Puits de lumière")
+        var s = MusicState(); s.bpm = 120; s.period = 0.5; s.level = 0.8; s.section = .drop; s.sectionStart = -100; s.sectionStartBeat = -199
+        var sets = [Set<Int>]()
+        for f in 0..<(12 * 60) {
+            let t = Double(f) / 60
+            s.beatCount = Int(t / 0.5); s.beatTime = Double(s.beatCount) * 0.5
+            let c = e.render(s, at: t)
+            guard f % 30 == 15, s.beatCount > 0 else { continue }            // middle of each beat
+            let lit = Set(c.indices.filter { max(c[$0].x, c[$0].y, c[$0].z) > 0.2 })
+            sets.append(lit)
+            for i in 1..<c.count where lit.contains(i) != lit.contains(i - 1) {   // edges are cuts, no gradient
+                XCTAssertTrue(min(max(c[i].x, c[i].y, c[i].z), max(c[i - 1].x, c[i - 1].y, c[i - 1].z)) < 0.05, "hard edge at \(i)")
+            }
+        }
+        XCTAssertGreaterThan(sets.filter { !$0.isEmpty }.count, sets.count / 2, "mostly something lit")
+        // (the drop's phrase accent lights the whole ceiling once every 16 beats: not compared)
+        for (a, b) in zip(sets, sets.dropFirst()) where a.count < 64 && b.count < 64 { XCTAssertTrue(a.isDisjoint(with: b), "a new set every beat") }
+    }
+
+    /// Rainbow: the whole colour wheel along the strips, not a trio.
+    func testRainbowLook() {
+        var z = Zone(); z.ledCount = 120; z.host = "x"
+        let e = ShowEngine(zones: [z])
+        e.manual.look = ShowEngine.rainbow; e.manual.section = .chorus; e.manual.scene = ShowEngine.sceneNames(.chorus).firstIndex(of: "Vagues 2 couleurs")
+        var s = MusicState(); s.bpm = 120; s.period = 0.5; s.level = 0.8; s.section = .chorus; s.sectionStart = -100
+        var hues = Set<String>()
+        for f in 0..<240 {
+            let t = Double(f) / 60
+            s.beatCount = Int(t / 0.5); s.beatTime = Double(s.beatCount) * 0.5
+            for c in e.render(s, at: t) where max(c.x, c.y, c.z) > 0.2 { hues.insert(hueKey(c)) }
+        }
+        XCTAssertGreaterThanOrEqual(hues.count, 5, "rainbow shows many hues: \(hues)")
+        XCTAssertEqual(e.info.look, "Arc-en-ciel")
+    }
+
+    /// No music: the room is not dead, a very soft pool of light drifts.
+    func testSilenceStaysSoftlyLit() {
+        var z = Zone(); z.ledCount = 120; z.host = "x"
+        let e = ShowEngine(zones: z.split(into: 3))
+        let s = MusicState()                                  // silence, no tempo
+        var lit: [Float] = [], first: [RGB] = []
+        for f in 0..<(20 * 30) {
+            let c = e.render(s, at: Double(f) / 30)
+            if f == 300 { first = c }
+            if f >= 300 { lit.append(c.reduce(Float(0)) { $0 + max($1.x, $1.y, $1.z) } / Float(c.count)) }
+            if f == 599 { XCTAssertNotEqual(c, first, "it moves") }
+        }
+        XCTAssertGreaterThan(lit.min()!, 0.005, "something lit")
+        XCTAssertLessThan(lit.max()!, 0.08, "but very soft")
+        XCTAssertGreaterThan(e.render(s, at: 20).map { max($0.x, $0.y, $0.z) }.max()!, 0.04, "visible")
+    }
+
     /// A scene picked by hand mid-bar starts on the next bar (quantize), not at once.
     func testHandCueWaitsForTheBar() {
         var z = Zone(); z.ledCount = 60; z.host = "x"
@@ -239,7 +337,7 @@ final class EngineTests: XCTestCase {
     /// The same few cues come back (a plan, not a random mix).
     func testPaceFollowsTheEnergy() {
         var z = Zone(); z.ledCount = 60; z.host = "x"
-        for (bpm, sec, lo, hi) in [(100.0, Section.breakdown, 59.0, 61.0), (128, .chorus, 7.0, 7.6), (174, .drop, 0.6, 0.8)] {
+        for (bpm, sec, lo, hi) in [(100.0, Section.breakdown, 59.0, 61.0), (128, .chorus, 7.0, 7.6), (174, .drop, 5.3, 5.7)] {
             let e = ShowEngine(zones: z.split(into: 3))
             var s = MusicState(); s.bpm = bpm; s.period = 60 / bpm; s.level = 0.8; s.section = sec; s.mood = .euphoric
             s.sectionStart = -100; s.sectionStartBeat = -400
