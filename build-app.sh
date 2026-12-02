@@ -43,7 +43,9 @@ cp -R Models/BeatThis.mlmodelc Models/BeatThis-LICENSE.txt "$APP/Contents/Resour
 cp -R Models/EffNetDiscogs.mlmodelc Models/EffNetDiscogs-LICENSE.txt "$APP/Contents/Resources/"
 # Control page (served by the app, shown in its window)
 cp -R Web "$APP/Contents/Resources/"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+# Icon Composer icon: Liquid Glass on macOS 26 (Assets.car), plus AppIcon.icns for older systems
+xcrun actool Resources/AppIcon.icon --compile "$APP/Contents/Resources" --app-icon AppIcon --platform macosx \
+  --minimum-deployment-target 14.2 --output-partial-info-plist "$TMP/icon.plist" >/dev/null
 cp -R Resources/*.lproj "$APP/Contents/Resources/"   # Info.plist texts in the 5 languages
 xattr -cr "$APP"
 
