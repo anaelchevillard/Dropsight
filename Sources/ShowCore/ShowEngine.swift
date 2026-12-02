@@ -773,20 +773,21 @@ public final class ShowEngine {
         let tint = lerp(c.dom, c.acc, s.vocals * 0.5)
         let punch = Float(exp(-Double(c.phase) * c.period / 0.12))
         let even = c.beatIdx % 2 == 0
-        let lvl: Float, fx: RGB
+        let gain = Self.gain[anim] ?? 1
+        let lvl0: Float, fx: RGB
         switch key.section {
         case .silence:
             return (.zero, .zero, .zero)
         case .intro, .breakdown:
-            lvl = (0.15 + 0.35 * s.level) * breath; fx = .zero
+            lvl0 = (0.15 + 0.35 * s.level) * breath; fx = .zero
         case .verse:
-            lvl = 0.3 + 0.4 * s.level; fx = .zero
+            lvl0 = 0.3 + 0.4 * s.level; fx = .zero
         case .chorus:
-            lvl = 0.35 + 0.45 * s.level; fx = c.acc * c.crash * 0.6
+            lvl0 = 0.35 + 0.45 * s.level; fx = c.acc * c.crash * 0.6
         case .buildup:
             if s.stop || (c.blackoutBeforeDrop && s.dropETA <= 1 && s.buildup > 0.4) { return (.zero, .zero, .zero) }
             let pr = s.buildup
-            let calm: Float = s.dropETA < 4 ? max(0.25, Float(s.dropETA) / 4) : 1     // hold back before the drop
+            let calm: Float = (s.dropETA < 4 ? max(0.25, Float(s.dropETA) / 4) : 1) * gain     // hold back before the drop
             let tint = lerp(c.dom, white, pr * 0.35)                                // a touch of cold white, never a white wash
             let swell = exp(-c.subPhase * 2)                                       // soft pulses that speed up
             // fills sweep the whole strip, every 4 bars, then 2, then 1 as the build grows (progress alone stalls ~0.7)
@@ -819,8 +820,9 @@ public final class ShowEngine {
             let ph = phraseHit(c)
             if ph > 0.05 { let h = c.acc * ph; return (h, h, h) }
             // Drop = hits on the beat over the whole length of the strips, black in between (no glow that never ends)
-            lvl = 1; fx = white * sparkle * 0.5 + c.acc * c.crash * 0.6
+            lvl0 = 1; fx = white * sparkle * 0.5 + c.acc * c.crash * 0.6
         }
+        let lvl = lvl0 * gain
 
         let (b, a, f): (RGB, RGB, RGB) = switch anim {
         // calm
@@ -874,11 +876,11 @@ public final class ShowEngine {
                 let k = max(0, 1 - abs(p.h - y) / c.width)
                 return (c.dom * k * lvl, c.acc * k * c.kick * 0.5, .zero)
             }()
-        case .checker:    // blocks in two colours swapping on the beat
+        case .checker:    // every other block lit, the other half on the next beat, in the other colour
             {
                 let b = Int(p.h * 6) + ln + c.beatIdx
-                let k = sin(.pi * frac(Double(p.h * 6))) * (0.5 + 0.5 * c.pulse) * 0.6
-                return ((b % 2 == 0 ? c.dom : c.acc) * k * lvl, .zero, .zero)
+                let k = sin(.pi * frac(Double(p.h * 6))) * (0.4 + 0.6 * c.pulse)
+                return (b % 2 == 0 ? pal(c, c.beatIdx) * k * lvl : .zero, .zero, .zero)
             }()
         case .eq:
             (equalizer(c, p, lh, ln) * lvl, .zero, .zero)
@@ -1012,7 +1014,7 @@ public final class ShowEngine {
     private func equalizer(_ c: Ctx, _ p: Pixel, _ lh: Float, _ ln: Int) -> RGB {
         let v = [c.s.bass, c.s.mid, c.s.high][ln]
         let d = abs(lh - 0.5) * 2
-        return d < v ? lerp(c.dom, c.acc, d) * (1 - 0.5 * d) : .zero
+        return d < v ? lerp(c.dom, c.acc, d) * (d > v - 0.15 ? 1 : 0.3) : .zero    // bright tips, dim bodies (a steady wash gets dimmed)
     }
 
     /// Kick-loop tracks: the light copies the drums, black in between. Kick = main colour,
@@ -1051,6 +1053,19 @@ public final class ShowEngine {
         let breath = 0.5 - 0.5 * cos(2 * .pi * c.barPhase)
         return (pal(c, ln) * pool * (0.3 + 0.4 * breath + 0.3 * c.kick), c.acc * c.hit * pool * 0.3, .zero)
     }
+
+    /// Evens the animations out: thin shapes (a snake, a comet) get brighter, ones that cover the ceiling dimmer, so
+    /// none looks off and none looks like the lights were switched on. Measured: mean light of each scene over 15 s
+    /// in its own moment (testScenesAreBalanced), gain = (moment's geometric mean / scene's mean)^0.75, 0.5…2.2, then trimmed.
+    static let gain: [Anim: Float] = [
+        .pool: 1.70, .slowWave: 0.62, .slowBeam: 1.55, .stars: 1.32, .plasma: 0.67, .aurora: 0.62, .drift: 1.13,
+        .comet: 0.92, .ripple: 0.72, .wave: 0.98, .segments: 1.48, .snake: 1.70, .rain: 0.74, .bounce: 0.50, .checker: 1.0, .eq: 0.93,
+        .wave2: 1.01, .chase: 1.02, .mirrorBeam: 1.04, .segments2: 0.99, .converge: 0.84, .pingpong: 0.94, .spiral: 1.60,
+        .wipe: 1.40, .stack: 0.82, .trio: 0.80,
+        .rise: 0.81, .scanner: 1.32, .ladder: 1.14, .squeeze: 0.92, .closing: 0.90,
+        .slam: 1.17, .sweep: 0.90, .burst: 1.05, .zipper: 0.60, .roll: 0.77, .chase8: 1.21, .snakeFast: 1.42, .shock: 1.02,
+        .rainFast: 0.85, .blocks: 1.33,
+    ]
 
     private func pal(_ c: Ctx, _ i: Int) -> RGB { [c.dom, c.acc, c.alt][(i % 3 + 3) % 3] }
     /// Which of 3 strips (or which third of a lone strip) a pixel is on.

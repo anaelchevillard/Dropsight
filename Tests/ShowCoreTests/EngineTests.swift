@@ -24,6 +24,31 @@ final class EngineTests: XCTestCase {
         }
     }
 
+    /// No scene looks switched off next to another of the same moment, nor like the room lights are on:
+    /// mean light per scene over 15 s, the brightest at most 2.5× the dimmest (was 4.5× in verses).
+    func testScenesAreBalanced() {
+        var z = Zone(); z.ledCount = 300; z.host = "x"
+        for sec in [Section.intro, .verse, .chorus, .buildup, .drop] {
+            var avgs: [String: Float] = [:]
+            for (i, name) in ShowEngine.sceneNames(sec).enumerated() {
+                let e = ShowEngine(zones: z.split(into: 3))
+                e.manual.scene = i
+                var s = MusicState(); s.bpm = 128; s.period = 60 / 128; s.level = 0.8; s.section = sec
+                s.sectionStart = -60; s.sectionStartBeat = -128; s.buildup = 0.6; s.dropETA = 30
+                s.mid = 0.5; s.bass = 0.6; s.high = 0.4; s.kickStrength = 1
+                var sum: Float = 0
+                for f in 120..<900 {
+                    let t = Double(f) / 60
+                    s.beatCount = Int(t / s.period); s.beatTime = Double(s.beatCount) * s.period; s.lastKick = s.beatTime; s.time = t
+                    let c = e.render(s, at: t)
+                    sum += c.reduce(0) { $0 + max($1.x, $1.y, $1.z) } / Float(c.count)
+                }
+                avgs[name] = sum / 780
+            }
+            XCTAssertLessThan(avgs.values.max()! / avgs.values.min()!, 2.5, "\(sec): \(avgs)")
+        }
+    }
+
     /// The three strips don't always play the same thing in the same direction.
     func testStripsDesync() {
         var z = Zone(); z.ledCount = 105; z.host = "x"
