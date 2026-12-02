@@ -44,6 +44,7 @@ cp -R Models/EffNetDiscogs.mlmodelc Models/EffNetDiscogs-LICENSE.txt "$APP/Conte
 # Control page (served by the app, shown in its window)
 cp -R Web "$APP/Contents/Resources/"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+cp -R Resources/*.lproj "$APP/Contents/Resources/"   # Info.plist texts in the 5 languages
 xattr -cr "$APP"
 
 if [ -n "${SIGN_IDENTITY:-}" ]; then

@@ -159,7 +159,12 @@ extension ShowController {
         case "useCustomPalette": if let b { useCustomPalette = b }
         case "recordSessions": if let b { recordSessions = b }
         case "audioSync": if let b { audioSync = b }
-        case "language": if let s = v as? String, s.isEmpty || L10n.codes.contains(s) { language = s }
+        case "language":
+            guard let s = v as? String, s.isEmpty || L10n.codes.contains(s) else { return }
+            language = s
+            objectWillChange.send()     // menus re-read their texts
+            // macOS's own menus and dialogs follow at the next launch
+            if s.isEmpty { UserDefaults.standard.removeObject(forKey: "AppleLanguages") } else { UserDefaults.standard.set([s], forKey: "AppleLanguages") }
         default: break
         }
     }

@@ -1,0 +1,4 @@
+"NSAudioCaptureUsageDescription" = "Ascoltare la musica riprodotta dal Mac per sincronizzare le luci.";
+"NSAppleEventsUsageDescription" = "Sapere quale brano suona Spotify o Musica, per mantenere sempre la stessa atmosfera di luce.";
+"NSMicrophoneUsageDescription" = "Calibrare automaticamente il ritardo tra suono e luci.";
+"NSLocalNetworkUsageDescription" = "Trovare i tuoi controller WLED e inviare loro i colori dello show.";

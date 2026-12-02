@@ -16,6 +16,7 @@ struct WLEDShowApp: App {
         } label: {
             Image(systemName: c.running ? "light.beacon.max.fill" : "light.beacon.min")
         }
+        .commands { ShowCommands(c: c) }
     }
 }
 
@@ -36,13 +37,13 @@ struct MenuBarContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Text(c.running ? "\(c.music.section.rawValue) · \(Int(c.music.bpm.rounded())) BPM" : "Show arrêté")
-        Button(c.running ? "Arrêter le show" : "Lancer le show") { Task { await c.toggle() } }
+        Text(c.running ? "\(tr(c.music.section.rawValue)) · \(Int(c.music.bpm.rounded())) BPM" : tr("Show arrêté"))
+        Button(c.running ? tr("Arrêter le show") : tr("Lancer le show")) { Task { await c.toggle() } }
         Divider()
-        ForEach([ShowAction.drop, .blackout, .strobe, .tap]) { a in Button(a.label) { c.perform(a) } }
+        ForEach([ShowAction.drop, .blackout, .strobe, .tap]) { a in Button(tr(a.label)) { c.perform(a) } }
         Divider()
-        Button("Ouvrir la fenêtre") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
-        Button("Quitter") { NSApp.terminate(nil) }
+        Button(tr("Ouvrir la fenêtre")) { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
+        Button(tr("Quitter")) { NSApp.terminate(nil) }
     }
 }
 
@@ -54,7 +55,7 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Bienvenue dans wLED Music Show").font(.title.bold())
+            Text(tr("Bienvenue dans wLED Music Show")).font(.title.bold())
             step("waveform", "Audio du Mac",
                  "Au premier lancement du show, macOS demande l'autorisation d'enregistrer l'audio. Elle ne concerne que le son (pas l'écran) et n'est demandée qu'une fois.",
                  "Privacy_AudioCapture")
@@ -65,7 +66,7 @@ struct OnboardingView: View {
             tip("play.circle", "Essayer sans musique", "Live › « Démo » (source Fichier audio) : 2 min de set DJ (montée, faux drop, drop, transition) pour voir les effets.")
             HStack {
                 Spacer()
-                Button("C'est parti") { c.onboarded = true; dismiss() }.buttonStyle(.borderedProminent)
+                Button(tr("C'est parti")) { c.onboarded = true; dismiss() }.buttonStyle(.borderedProminent)
             }
         }
         .padding(28)
@@ -76,8 +77,8 @@ struct OnboardingView: View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: icon).font(.title2).frame(width: 30)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).bold()
-                Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(tr(title)).bold()
+                Text(tr(text)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -86,9 +87,9 @@ struct OnboardingView: View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: icon).font(.title2).frame(width: 30)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).bold()
-                Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button("Ouvrir les réglages") {
+                Text(tr(title)).bold()
+                Text(tr(text)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button(tr("Ouvrir les réglages")) {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
                 }
                 .buttonStyle(.link)

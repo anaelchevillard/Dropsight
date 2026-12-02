@@ -54,7 +54,6 @@ public struct MusicState {
     public var drive: Float = 0
     public var lastImpact = -10.0            // the kick slamming back after a cut of a bar or more
     /// Kicks faster than the beat (8ths, 16ths: kick rolls, "Rumble"-like passages): the light follows every kick
-    public var kickRush = false
     public init() {}
     public var beatInBar: Int { ((beatCount - downbeat) % 4 + 4) % 4 }
 }

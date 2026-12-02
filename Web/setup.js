@@ -43,11 +43,11 @@ function renderRoom() {
   const z = zoneById(selRoom);
   $("placeEdit").hidden = !z;
   if (z && !drag) {
-    $("placeName").textContent = z.name;
+    setText("placeName", z.name);
     if (editingField() !== $("zStart")) $("zStart").value = z.start[2];
     if (editingField() !== $("zEnd")) $("zEnd").value = z.end[2];
-    $("zStartV").textContent = `${fmt(z.start[2] * h)} m`;
-    $("zEndV").textContent = `${fmt(z.end[2] * h)} m`;
+    setText("zStartV", `${fmt(z.start[2] * h)} m`);
+    setText("zEndV", `${fmt(z.end[2] * h)} m`);
   }
   drawRoom();
 }
@@ -300,7 +300,7 @@ $("openSessions").addEventListener("click", () => cmd({ a: "openSessions" }));
 
 function renderLibrary() {
   const L = config.library;
-  $("libFolder").textContent = L.folder ? tf("Dossier : %@", L.folder) : t("Aucun dossier choisi.");
+  setText("libFolder", L.folder ? tf("Dossier : %@", L.folder) : t("Aucun dossier choisi."));
   $("libScan").hidden = $("libForget").hidden = !L.folder;
   $("libFilter").hidden = !L.tracks.length;
   $("libProgress").textContent = L.scan ? tf("Analyse %@ / %@ : %@", L.scan.done + 1, L.scan.total, L.scan.name)
@@ -319,7 +319,7 @@ function renderLibrary() {
 }
 onState.push((s) => {
   if (tab !== "library") return;
-  $("libHeard").textContent = s.heard ? tf("En cours : %@ (drops connus à l'avance)", s.heard) : s.running ? t("Aucun morceau de la bibliothèque reconnu pour l'instant.") : "";
+  setText("libHeard", s.heard ? tf("En cours : %@ (drops connus à l'avance)", s.heard) : s.running ? t("Aucun morceau de la bibliothèque reconnu pour l'instant.") : "");
 });
 $("libChoose").onclick = () => cmd({ a: "libraryChoose" });
 $("libScan").onclick = () => cmd({ a: "libraryScan" });
@@ -345,11 +345,11 @@ function renderSettings() {
   }
   $("festivalWarn").hidden = s.profile !== "Festival";
   $("calibrate").disabled = s.calibrating;
-  $("calibrate").textContent = t(s.calibrating ? "Calibration… (écoute les clics)" : "Calibrer automatiquement (micro)");
+  setText("calibrate", t(s.calibrating ? "Calibration… (écoute les clics)" : "Calibrer automatiquement (micro)"));
   $("phoneURL").textContent = s.webRemote ? tf("Sur le même Wi-Fi, ouvre %@ dans le navigateur. Tout appareil du réseau peut alors piloter le show.", config.phoneURL)
     : t("Coupé : la page n'est accessible que depuis ce Mac.");
   const b = s.dropBias;
-  $("dropBiasText").textContent = tf("Sensibilité aux drops : %@ (×%@)", t(b < 1 ? "plus sensible" : b > 1 ? "plus stricte" : "standard"), fmt(b, 2));
+  setText("dropBiasText", tf("Sensibilité aux drops : %@ (×%@)", t(b < 1 ? "plus sensible" : b > 1 ? "plus stricte" : "standard"), fmt(b, 2)));
   if (editingField() !== $("lang")) $("lang").value = s.language ?? "";
   if (changed($("palette"), [s.customPalette])) {
     const hex = s.customPalette.split(",");

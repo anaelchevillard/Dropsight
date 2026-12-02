@@ -27,7 +27,7 @@ async function poll() {
     const s = await (await fetch("/api/state")).json();
     if (!layout || s.layoutID !== layoutID) { layout = await (await fetch("/api/layout")).json(); layoutID = s.layoutID; }
     render(s);
-  } catch { $("status").textContent = t("App injoignable"); }
+  } catch { setText("status", t("App injoignable")); }
   setTimeout(poll, document.hidden ? 1000 : 66);   // hidden tab or phone in the pocket: 1 poll a second
 }
 
@@ -42,6 +42,9 @@ function showTab() {
 addEventListener("hashchange", showTab);
 
 // Lists are rebuilt only when what they show changed: rebuilding at every poll would eat clicks.
+/// Rewrites a text only when it changes: a text node replaced 15 times a second swallows clicks on buttons.
+function setText(id, v) { const el = $(id); if (el.textContent !== String(v)) el.textContent = v; }
+
 function changed(el, v) {
   const sig = JSON.stringify(v);
   if (el.dataset.sig === sig) return false;
@@ -60,24 +63,24 @@ function button(text, onClick, small) {
 function render(s) {
   state = s;
   document.documentElement.style.setProperty("--accent", s.running ? (momentColor[s.moment] || "#8b8b94") : "#8b8b94");
-  $("bpm").textContent = s.bpm > 0 ? s.bpm : "—";
-  $("tempoSrc").textContent = s.tempo === "Auto" ? "" : s.tempo;
+  setText("bpm", s.bpm > 0 ? s.bpm : "—");
+  setText("tempoSrc", s.tempo === "Auto" ? "" : s.tempo);
   $("tempoSrc").className = s.tempo === "Link" ? "link" : "";
   [...$("beats").children].forEach((d, i) => d.classList.toggle("on", s.running && i === s.beat));
-  $("run").textContent = t(s.running ? "Arrêter" : "Lancer");
+  setText("run", t(s.running ? "Arrêter" : "Lancer"));
   $("run").classList.toggle("stop", s.running);
   for (const f of onState) f(s);
   if (tab === "live") renderLive(s);
 }
 
 function renderLive(s) {
-  $("moment").textContent = s.running ? t(s.moment) : t("Show arrêté");
-  $("detail").textContent = s.running ? s.detail : (s.status || t("Lance le show pour voir le plafond s'allumer."));
+  setText("moment", s.running ? t(s.moment) : t("Show arrêté"));
+  setText("detail", s.running ? s.detail : (s.status || t("Lance le show pour voir le plafond s'allumer.")));
   for (const k of ["brightness", "darkness", "strobe"]) if (editing !== k) $(k).value = s[k];
   $("quantize").checked = s.quantize;
   document.querySelector("[data-hold=strobe]").classList.toggle("on", s.strobeHold);
   document.querySelector("[data-hold=blackout]").classList.toggle("on", s.blackout);
-  $("manualTag").textContent = s.manual ? t("manuel") : "";
+  setText("manualTag", s.manual ? t("manuel") : "");
   $("auto").disabled = !s.manual;
 
   if (layout) {
@@ -98,8 +101,8 @@ function renderLive(s) {
   });
   if (changed($("source"), [s.sources, s.source, LANG])) renderSources(s);
   $("pickFile").hidden = $("demo").hidden = s.source !== "file";
-  $("pickFile").textContent = s.track ? `${s.track} · ${t("changer…")}` : t("Choisir un fichier…");
-  $("status").textContent = s.loading != null ? tf("Analyse %@ %", Math.round(s.loading * 100)) : "";
+  setText("pickFile", s.track ? `${s.track} · ${t("changer…")}` : t("Choisir un fichier…"));
+  setText("status", s.loading != null ? tf("Analyse %@ %", Math.round(s.loading * 100)) : "");
   draw($("ceiling"), s.colors);
 }
 

@@ -4,11 +4,11 @@ import CoreAudio
 
 struct ShowError: LocalizedError {
     let errorDescription: String?
-    init(_ s: String) { errorDescription = s }
+    init(_ s: String) { errorDescription = tr(s) }
 }
 
 private func check(_ s: OSStatus, _ what: String) throws {
-    if s != noErr { throw ShowError("\(what) (code \(s))") }
+    if s != noErr { throw ShowError(tr(what) + " (code \(s))") }
 }
 
 private func address(_ sel: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {

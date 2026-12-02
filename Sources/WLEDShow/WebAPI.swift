@@ -67,11 +67,10 @@ extension ShowController {
     private var webDetail: String {
         let m = music
         guard running else { return "" }
-        if manualSection != nil { return "choisi à la main · la musique : \(m.section.rawValue)" }
-        if m.kickRush { return "mode kick · la lumière suit chaque kick" }
-        if m.section == .buildup, m.dropETA.isFinite { return "drop dans ~\(Int(m.dropETA.rounded())) temps" }
+        if manualSection != nil { return tr("choisi à la main · la musique : %@", tr(m.section.rawValue)) }
+        if m.section == .buildup, m.dropETA.isFinite { return tr("drop dans ~%@ temps", Int(m.dropETA.rounded())) }
         if !nowPlaying.isEmpty { return nowPlaying }
-        return "morceau \(m.trackID + 1) · \(m.style)"
+        return tr("morceau %@ · %@", m.trackID + 1, m.style)
     }
 
     private func webCommand(_ c: [String: Any]) {

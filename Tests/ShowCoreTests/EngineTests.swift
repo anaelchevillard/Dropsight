@@ -264,29 +264,6 @@ final class EngineTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(flashes, 6, "strobing")
     }
 
-    /// Kick mode: with fast kicks the light moves on with every kick (not every beat), never the whole ceiling.
-    func testKickModeFollowsEveryKick() {
-        var z = Zone(); z.ledCount = 90; z.host = "x"
-        let e = ShowEngine(zones: z.split(into: 3))
-        var s = MusicState(); s.bpm = 128; s.period = 60 / 128; s.level = 0.9; s.section = .drop
-        s.sectionStart = -100; s.sectionStartBeat = -213; s.kickRush = true
-        var shapes: [Set<Int>] = []
-        for f in 0..<(4 * 120) {                                      // 4 s at 120 fps, a kick every 16th
-            let t = Double(f) / 120
-            s.beatCount = Int(t / s.period); s.beatTime = Double(s.beatCount) * s.period
-            let k = floor(t / (s.period / 4)) * s.period / 4
-            if k != s.lastKick { s.lastKick = k; s.kickStrength = 1 }
-            let c = e.render(s, at: t)
-            if t - s.lastKick > 0.015, t - s.lastKick < 0.025 {          // just after each kick
-                let lit = Set(c.indices.filter { max(c[$0].x, c[$0].y, c[$0].z) > 0.3 })
-                XCTAssertLessThan(lit.count, c.count / 2, "never the whole ceiling")
-                shapes.append(lit)
-            }
-        }
-        let moves = zip(shapes, shapes.dropFirst()).filter { $0 != $1 }.count
-        XCTAssertGreaterThan(moves, shapes.count * 2 / 3, "a new shape on (almost) every kick: \(moves)/\(shapes.count)")
-    }
-
     /// Wells of light: hard-edged blocks, a new set on every beat, never a block lit two beats in a row.
     func testWellsOfLight() {
         var z = Zone(); z.ledCount = 64; z.host = "x"
@@ -338,9 +315,9 @@ final class EngineTests: XCTestCase {
             if f >= 300 { lit.append(c.reduce(Float(0)) { $0 + max($1.x, $1.y, $1.z) } / Float(c.count)) }
             if f == 599 { XCTAssertNotEqual(c, first, "it moves") }
         }
-        XCTAssertGreaterThan(lit.min()!, 0.005, "something lit")
-        XCTAssertLessThan(lit.max()!, 0.08, "but very soft")
-        XCTAssertGreaterThan(e.render(s, at: 20).map { max($0.x, $0.y, $0.z) }.max()!, 0.04, "visible")
+        XCTAssertGreaterThan(lit.min()!, 0.012, "something lit")
+        XCTAssertLessThan(lit.max()!, 0.08, "but soft: a pool, not the room")
+        XCTAssertGreaterThan(e.render(s, at: 20).map { max($0.x, $0.y, $0.z) }.max()!, 0.3, "visible on real LEDs, after gamma")
     }
 
     /// White: every lit LED is the flash's cold white.

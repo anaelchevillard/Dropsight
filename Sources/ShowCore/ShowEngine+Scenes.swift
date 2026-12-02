@@ -146,7 +146,6 @@ extension ShowEngine {
         if tw & 8 != 0 { let g = 0.3 + 0.7 * c.pulse; base *= g; accent *= g }                   // breathes on the beat
         if tw & 16 != 0, c.barBeat == 0 { fx += c.acc * c.pulse * c.pulse * 0.5 }               // a flash on every 1
         // kick-loop tracks: the moving scene only shows on the kicks (black in between), or plain kick copying
-        if c.s.kickRush, hand.scene == nil, key.section != .silence { (base, accent, fx) = kickMode(c, p) }
         else if c.drive > 0.6, hand.scene == nil, key.variant >= 0, [.verse, .chorus, .drop].contains(key.section) {
             if tw & 64 != 0 { (base, accent, fx) = follow(c, p, key) }
             else { let g = c.kickDip * c.kickDip; base *= g; accent *= g; fx *= g }
@@ -215,8 +214,8 @@ extension ShowEngine {
         let gain = Self.gain[anim] ?? 1
         let lvl0: Float, fx: RGB
         switch key.section {
-        case .silence:    // no music: a very soft pool of light drifting, so the room is never dead
-            lvl0 = 0.12; fx = .zero
+        case .silence:    // no music: a soft pool of light drifting, so the room is never dead (0.12 was invisible on real LEDs)
+            lvl0 = 0.4; fx = .zero
         case .intro, .breakdown:
             lvl0 = (0.15 + 0.35 * s.level) * breath; fx = .zero
         case .verse:
@@ -484,23 +483,6 @@ extension ShowEngine {
             let blk = Int(mix64(UInt64(c.beatIdx)) % 15)
             let mine = ln * 5 + min(4, Int(p.h * 5)) == blk
             return (pal(c, c.beatIdx) * c.kickHit * (mine ? 1 : 0.05), c.acc * c.snareHit * 0.4, c.alt * stab * 0.5)
-        }
-    }
-
-    /// Kick mode (fast kicks): simple shapes that move on with every kick, nothing else. Never the whole ceiling at
-    /// once (16th kicks are ~8 a second: a third of the room at a time keeps each place under 3 flashes a second).
-    func kickMode(_ c: Ctx, _ p: Pixel) -> (RGB, RGB, RGB) {
-        let ln = lane(p), k = c.kickN, hit = c.kickHit
-        let col = k % 8 == 0 ? c.acc : c.dom                   // the accent once every 8 kicks
-        switch (c.bar / 4 + c.s.trackSeed) % 3 {               // a new shape every 4 bars
-        case 0:   // strip after strip
-            return (col * hit * (ln == k % 3 ? 1 : 0), .zero, .zero)
-        case 1:   // one hard-edged block per strip, a new place on every kick
-            let blk = min(5, Int(p.h * 6))
-            return (col * hit * (blk == Int(mix64(UInt64(k) &* 3 &+ UInt64(ln)) % 6) ? 1 : 0), .zero, .zero)
-        default:  // the strips' thirds in turn, back and forth
-            let third = min(2, Int(p.h * 3)), step = [0, 1, 2, 1][k % 4]
-            return (col * hit * (third == step ? 1 : 0), .zero, .zero)
         }
     }
 

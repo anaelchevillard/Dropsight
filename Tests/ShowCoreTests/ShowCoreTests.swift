@@ -62,18 +62,6 @@ final class ShowCoreTests: XCTestCase {
         return out
     }
 
-    /// Kick rush: a passage of fast kicks (8ths / 16ths) is seen as such, the plain four-on-the-floor is not.
-    func testKickRushDetected() {
-        for perBeat in [2.0, 4.0] {
-            var plain = false, rush = false
-            _ = run(render([Part(seconds: 20), Part(seconds: 10, kicksPerBeat: perBeat)])) { st in
-                if st.time > 12 && st.time < 19.5 && st.kickRush { plain = true }
-                if st.time > 23 && st.kickRush { rush = true }
-            }
-            XCTAssertFalse(plain, "four on the floor: no kick rush")
-            XCTAssertTrue(rush, "\(perBeat) kicks per beat: kick rush")
-        }
-    }
 
     /// Linear DJ cross-fade between two renders.
     func mix(_ a: [Float], _ b: [Float], fade: Double) -> [Float] {

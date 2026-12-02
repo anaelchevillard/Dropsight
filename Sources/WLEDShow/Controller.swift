@@ -207,23 +207,23 @@ final class ShowController: ObservableObject {
             let f = try AVAudioFile(forWriting: url, settings: fmt.settings)
             try f.write(from: buf)
         } catch {
-            status = "Démo impossible : \(error.localizedDescription)"; return
+            status = tr("Démo impossible : %@", error.localizedDescription); return
         }
         loadFile(url)
     }
 
     private func loadFile(_ url: URL) {
         loading = 0
-        status = "Analyse complète du morceau…"
+        status = tr("Analyse complète du morceau…")
         Task {
             do {
                 let t = try await TrackLoader.load(url) { p in Task { @MainActor in self.loading = p } }
                 track = t
                 source = "file"
-                status = "Morceau analysé : \(t.timeline.states.filter { $0.section == .drop }.isEmpty ? "aucun drop" : "drops repérés à l'avance")"
+                status = tr("Morceau analysé : %@", tr(t.timeline.states.filter { $0.section == .drop }.isEmpty ? "aucun drop" : "drops repérés à l'avance"))
                 apply()
             } catch {
-                status = "Lecture impossible : \(error.localizedDescription)"
+                status = tr("Lecture impossible : %@", error.localizedDescription)
             }
             loading = nil
         }
@@ -239,7 +239,7 @@ final class ShowController: ObservableObject {
         apply()
         do {
             if source == "file" {
-                guard let track else { status = "Choisis d'abord un fichier audio."; return }
+                guard let track else { status = tr("Choisis d'abord un fichier audio."); return }
                 try pipeline.startFile(track, record: recordSessions)
             } else {
                 try pipeline.startLive(appID: source.isEmpty ? nil : source, dropBias: Float(dropBias), record: recordSessions)
@@ -248,7 +248,7 @@ final class ShowController: ObservableObject {
             updateNowPlaying()
             monitorNetwork()
             warnedSilence = false
-            status = "Show en cours"
+            status = tr("Show en cours")
         } catch {
             status = error.localizedDescription
         }
@@ -264,7 +264,7 @@ final class ShowController: ObservableObject {
         }
         running = false
         updateNowPlaying()
-        status = "Show arrêté"
+        status = tr("Show arrêté")
     }
 
     private func restart() async { stop(); await start() }
@@ -311,7 +311,7 @@ final class ShowController: ObservableObject {
         // (A few silent seconds once sound came through are just a pause: no warning.)
         if s.silentInput > 8, !s.heard, !warnedSilence, source != "file", apps.contains(where: \.playing) {
             warnedSilence = true
-            status = "Aucun son reçu : autorise wLED Music Show dans Réglages Système › Confidentialité › Enregistrement audio."
+            status = tr("Aucun son reçu : autorise wLED Music Show dans Réglages Système › Confidentialité › Enregistrement audio.")
             showOnboarding = true
         }
     }
@@ -384,12 +384,12 @@ final class ShowController: ObservableObject {
                 worst = max(worst, rtt)
                 var parts = ["✓ \(info.name)", "\(Int(rtt * 1000)) ms"]
                 if let s = info.wifi?.signal { parts.append("Wi-Fi \(s) %") }
-                if let p = info.leds.maxpwr, p > 0 { parts.append(String(format: "limite %.1f A", Double(p) / 1000)) }
-                if rtt > 0.06 { parts.append("réseau lent : 30 images/s") }
+                if let p = info.leds.maxpwr, p > 0 { parts.append(tr("limite %@ A", String(format: "%.1f", Double(p) / 1000))) }
+                if rtt > 0.06 { parts.append(tr("réseau lent : 30 images/s")) }
                 text = parts.joined(separator: " · ")
             } catch {
                 worst = .infinity
-                text = "✗ injoignable"
+                text = "✗ " + tr("injoignable")
             }
             for z in zones where z.host == host { deviceStatus[z.id] = text }
         }
@@ -509,7 +509,7 @@ final class ShowController: ObservableObject {
             try pipeline.startLive(appID: nil, dropBias: Float(dropBias), record: false)   // needs the global tap
             let ms = try await LatencyCalibrator().run(pipeline: pipeline, wledHost: zones.first { $0.kind == .wled && !$0.host.isEmpty }?.host)
             latencyMs = (ms * 1000).rounded()
-            status = "Calibration : avance réglée à \(Int(latencyMs)) ms"
+            status = tr("Calibration : avance réglée à %@ ms", Int(latencyMs))
         } catch {
             status = error.localizedDescription
         }
@@ -534,7 +534,7 @@ final class ShowController: ObservableObject {
         }
         if oscEnabled, let port = UInt16(exactly: oscPort) {
             do { osc = try OSCServer(port: port) { [weak self] addr, args in self?.oscMessage(addr, args) } } catch {
-                status = "OSC : port \(oscPort) indisponible"
+                status = tr("OSC : port %@ indisponible", oscPort)
             }
         }
         if hotkeysEnabled { hotkeys = HotKeys { [weak self] a in self?.perform(a) } }
@@ -615,7 +615,7 @@ final class ShowController: ObservableObject {
                 }
             }
         } catch {
-            status = "Page de contrôle : port \(WebServer.port) indisponible"
+            status = tr("Page de contrôle : port %@ indisponible", WebServer.port)
         }
     }
 
@@ -623,7 +623,7 @@ final class ShowController: ObservableObject {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            status = "Lancement à l'ouverture : \(error.localizedDescription)"
+            status = tr("Lancement à l'ouverture : %@", error.localizedDescription)
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }

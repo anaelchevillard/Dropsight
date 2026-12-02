@@ -52,7 +52,6 @@ struct Ctx {
     var kickHit: Float    // sharp envelopes of the real onsets (not the beat grid)
     var snareHit: Float
     var sinceImpact: Double
-    var kickN = 0         // kicks counted since start: kick mode moves on every kick, not every beat
 }
 
 /// Turns a `MusicState` into colors for every zone, like a festival LD busking a set:
@@ -84,7 +83,6 @@ public final class ShowEngine {
     var flashStart = -Double.infinity, seenFlash: Double?   // hand flash, capped like the strobe
     var themeIdx = -1, themeDue = false, tracksOnTheme = 0, lookFast = false
     var forced: Section?, forcedAt = 0.0
-    var seenKick = -10.0, kickN = 0
     var lastFlash = -1, lastStrobeKick = -10.0, strobeKicks = 0, lastHoldFlash = -1, flashLeft = 0, holdLeft = 0, longDrop = -1.0
     // "Mega drop": the one full-on, all-colours dazzle, kept for the biggest drop of a track and rare over the night
     var buildPeak: Float = 0, buildLength: Float = 0
@@ -211,7 +209,6 @@ public final class ShowEngine {
         }
 
         let beats = max(0, (t - s.beatTime) / period)
-        if s.lastKick != seenKick { seenKick = s.lastKick; kickN += 1 }
         let phase = Float(beats - floor(beats))
         let beatIdx = s.beatCount + Int(beats)
         let barBeat = ((beatIdx - s.downbeat) % 4 + 4) % 4
@@ -363,7 +360,7 @@ public final class ShowEngine {
             coverage: min(1, baseCoverage * (1.3 - 0.6 * dark)),
             zoneCount: zones.count, width: 0.1,
             drive: s.drive, kickHit: s.kickStrength * Float(exp(-sinceKick / 0.07)),
-            snareHit: s.snareStrength * Float(exp(-(t - s.lastSnare) / 0.07)), sinceImpact: t - s.lastImpact, kickN: kickN)
+            snareHit: s.snareStrength * Float(exp(-(t - s.lastSnare) / 0.07)), sinceImpact: t - s.lastImpact)
 
         // Scene cross-fades (hard cut into a drop, like a real show)
         let newKey = SceneKey(section: s.section, variant: variant, anim: variant >= 0 ? pool[variant].0 : .pool, twist: twist)
@@ -436,7 +433,7 @@ public final class ShowEngine {
         // Light budget: the room is never flooded, except for the short "big moments"
         let bigMoment = mega || (s.section == .drop && (c.sinceSection < 0.4 || phraseHit(c) > 0.3)) || c.crash > 0.5 || manual.strobeHold || rate > 0 || c.sinceImpact < 0.3 || flash > 0.05
         var budget: Float = switch s.section {
-        case .silence: 0.04
+        case .silence: 0.12
         case .intro, .breakdown: 0.10
         case .verse: 0.15
         case .chorus: 0.25

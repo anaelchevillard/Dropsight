@@ -11,6 +11,7 @@
 	<key>CFBundleVersion</key><string>2</string>
 	<key>LSMinimumSystemVersion</key><string>14.2</string>
 	<key>NSHighResolutionCapable</key><true/>
+	<key>CFBundleLocalizations</key><array><string>fr</string><string>en</string><string>es</string><string>de</string><string>it</string></array>
 	<key>NSAudioCaptureUsageDescription</key><string>Écouter la musique jouée par le Mac pour synchroniser les lumières.</string>
 	<key>NSAppleEventsUsageDescription</key><string>Savoir quel morceau joue Spotify ou Musique, pour garder la même ambiance lumière à chaque fois.</string>
 	<key>NSMicrophoneUsageDescription</key><string>Calibrer automatiquement la latence entre le son et les lumières.</string>
