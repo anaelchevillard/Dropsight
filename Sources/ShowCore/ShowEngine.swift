@@ -153,6 +153,8 @@ public final class ShowEngine {
     public static let looks: [(RGB, RGB, RGB)] = palette.map { ($0.0, $0.1, $0.2) }
     /// `manual.look` value for the rainbow: every colour of the wheel along the strips instead of a trio.
     public static let rainbow = -1
+    /// `manual.look` value for plain white, the same cold white as the flashes.
+    public static let white = -2
     static let palette: [(RGB, RGB, RGB, Family)] = [
         (hex(0xFF1493), hex(0x00E5FF), hex(0xFFE600), .neon), (hex(0xFFD000), hex(0xFF00A0), hex(0x00E5FF), .candy),
         (hex(0x7CFF00), hex(0x8000FF), hex(0xFF1493), .acid), (hex(0x00FF60), hex(0xFF2D95), hex(0xFFD000), .neon),
@@ -291,7 +293,9 @@ public final class ShowEngine {
         updateLook(s, t: t)
 
         let lookK = Float(min(1, max(0, (t - lookStart) / (lookFast ? 0.4 : 6))))   // 6 s to flow over the ceiling, or on the drop
-        let to = palette(lookTarget, s, sectionBeats: sectionBeats), from = palette(lookFrom, s, sectionBeats: sectionBeats)
+        var to = palette(lookTarget, s, sectionBeats: sectionBeats)
+        if hand.look == Self.white { to = (coldWhite, coldWhite, coldWhite) }
+        let from = hand.look == Self.white ? to : palette(lookFrom, s, sectionBeats: sectionBeats)
         let dom = to.dom, acc = to.acc
 
         let progress = s.buildup
@@ -381,7 +385,7 @@ public final class ShowEngine {
         // Scene cross-fades (hard cut into a drop, like a real show)
         let newKey = SceneKey(section: s.section, variant: variant, anim: variant >= 0 ? pool[variant].0 : .pool, twist: twist)
         info.scene = "\(newKey.anim)/\(twist)"
-        info.look = hand.look == Self.rainbow ? "Arc-en-ciel" : lookName
+        info.look = hand.look == Self.rainbow ? "Arc-en-ciel" : hand.look == Self.white ? "Blanc" : lookName
         if newKey != key {
             prevKey = key; key = newKey
             transitionStart = s.section == .drop && prevKey?.section != .drop ? -10 : t   // hard cut into the drop only

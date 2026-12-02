@@ -297,6 +297,22 @@ final class EngineTests: XCTestCase {
         XCTAssertGreaterThan(e.render(s, at: 20).map { max($0.x, $0.y, $0.z) }.max()!, 0.04, "visible")
     }
 
+    /// White: every lit LED is the flash's cold white.
+    func testWhiteLook() {
+        var z = Zone(); z.ledCount = 60; z.host = "x"
+        let e = ShowEngine(zones: [z])
+        e.manual.look = ShowEngine.white
+        var s = MusicState(); s.bpm = 120; s.period = 0.5; s.level = 0.8; s.section = .chorus; s.sectionStart = -100
+        var palest: Float = 1
+        for f in 0..<240 {
+            let t = Double(f) / 60
+            s.beatCount = Int(t / 0.5); s.beatTime = Double(s.beatCount) * 0.5
+            for c in e.render(s, at: t) where max(c.x, c.y, c.z) > 0.2 { palest = min(palest, min(c.x, c.y, c.z) / max(c.x, c.y, c.z)) }
+        }
+        XCTAssertGreaterThan(palest, 0.6, "only white (cold white of the flashes, white sparkles)")
+        XCTAssertEqual(e.info.look, "Blanc")
+    }
+
     /// A scene picked by hand mid-bar starts on the next bar (quantize), not at once.
     func testHandCueWaitsForTheBar() {
         var z = Zone(); z.ledCount = 60; z.host = "x"

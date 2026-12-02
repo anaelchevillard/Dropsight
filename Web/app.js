@@ -105,7 +105,9 @@ function renderLooks(s) {
   keep.title = "Garder ces couleurs au morceau suivant";
   const rainbow = button("", () => set("look", s.manualLook === -1 ? null : -1));
   rainbow.className = "rainbow" + (s.manualLook === -1 ? " on" : ""); rainbow.title = "Arc-en-ciel";
-  $("looks").replaceChildren(auto, other, keep, rainbow, ...layout.looks.map((trio, i) => {
+  const white = button("", () => set("look", s.manualLook === -2 ? null : -2));
+  white.className = "white" + (s.manualLook === -2 ? " on" : ""); white.title = "Blanc";
+  $("looks").replaceChildren(auto, other, keep, rainbow, white, ...layout.looks.map((trio, i) => {
     const b = document.createElement("button");
     for (const c of trio) { const sp = document.createElement("span"); sp.style.background = "#" + c; b.append(sp); }
     b.title = `Trio ${i + 1}`;

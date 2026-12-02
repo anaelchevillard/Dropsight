@@ -92,7 +92,7 @@ extension ShowController {
             case "quantize": quantize = value as? Bool ?? quantize
             case "moment": manualSection = (value as? String).flatMap(ShowCore.Section.init(rawValue:))
             case "scene": manualScene = (value as? Int).flatMap { ShowEngine.sceneNames(manualSection ?? music.section).indices.contains($0) ? $0 : nil }
-            case "look": manualLook = (value as? Int).flatMap { ShowEngine.looks.indices.contains($0) || $0 == ShowEngine.rainbow ? $0 : nil }
+            case "look": manualLook = (value as? Int).flatMap { ShowEngine.looks.indices.contains($0) || $0 == ShowEngine.rainbow || $0 == ShowEngine.white ? $0 : nil }
             case "ambiance": if let a = (value as? String).flatMap(Ambiance.init(rawValue:)) { setAmbiance(a) }
             case "source": if let s = value as? String, s.isEmpty || s == "file" || apps.contains(where: { $0.id == s }) { source = s }
             default: break
