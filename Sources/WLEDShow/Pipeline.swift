@@ -40,6 +40,9 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
     private var follower: NeuralFollower?
     private let neuralQ = DispatchQueue(label: "neural-beats", qos: .userInitiated)
     private var neuralBusy = false, lastNeural = -10.0
+    private var link: LinkClock?    // Link beats win over the neural ones
+    func setLink(_ l: LinkClock?) { q.async { [self] in link = l } }
+    private var linked = false
     // Discogs-EffNet, every 5 s on the last 5 s: style averaged since the track began, and its fingerprint to hear
     // track changes the analyzer misses (same key, same tempo: DJ blends, playlist crossfades)
     private static let styleNet = StyleNet()
@@ -191,6 +194,13 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
         let id = signposter.beginInterval("analyze")
         analyzer.process(samples)
         signposter.endInterval("analyze", id)
+        let lg = link?.grid(host: host + Double(samples.count) / sr, analyzerTime: analyzer.state.time)
+        if (lg != nil) != linked {
+            linked = lg != nil
+            let line = linked ? "Ableton Link : tempo et temps suivis depuis le logiciel DJ" : "Ableton Link : plus de logiciel DJ connecté"
+            DispatchQueue.main.async { ShowController.log(line) }
+        }
+        if let lg { analyzer.applyGrid(lg, hold: 1, source: "Link") }
         if let f = follower {
             f.push(samples)
             let now = analyzer.state.time
@@ -201,7 +211,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
                     let g = f.grid(window: w, endTime: now)
                     self?.q.async {
                         guard let self else { return }
-                        if let g, a === self.analyzer { a.applyGrid(g) }
+                        if let g, a === self.analyzer, !self.linked { a.applyGrid(g) }
                         self.neuralBusy = false
                     }
                 }

@@ -101,6 +101,7 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
 - Réseau surveillé toutes les 5 s (latence, Wi-Fi, limite de courant ABL du WLED) ; 30 images/s si le Wi-Fi est lent ; à l'arrêt, les LEDs sont rendues à WLED tout de suite (ou éteintes).
 - Sessions live : audio (.caf, lisible même si l'app est quittée en cours) + tes « DROP ! » / « Pas un drop » (.labels) pour mesurer la détection avec `ShowEval`. Journal : `~/Library/Logs/wLED Music Show.log`.
 - MIDI : pads avec apprentissage, horloge MIDI pour se caler sur un logiciel DJ.
+- **Ableton Link** (SDK d'Ableton, licence GPL v2+, dans `Vendor/AbletonLink`) : quand rekordbox (bouton LINK en mode Performance), Serato ou Ableton est sur la même session, les lumières suivent leur tempo, leurs temps et le « 1 » de la mesure (source du tempo affichée « Link »). L'app écoute seulement, elle ne change jamais le tempo. L'IA de tempo se met en pause ; le tap tempo et l'horloge MIDI restent prioritaires. Réglage dans Contrôles. Si tu distribues l'app, la GPL impose de fournir le code source.
 - OSC (port 9000).
 - Calibration automatique de la latence au micro (gère les enceintes Bluetooth).
 - Palette personnalisée, lancement à l'ouverture de session, accueil guidé, enregistrement des sessions.
@@ -112,6 +113,5 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
 | ShazamKit (titre du morceau en cours) | Nécessite un compte Apple Developer et l'activation du service sur l'App ID. |
 | « Now Playing » des autres apps | API privée bloquée depuis macOS 15.4. |
 | Modèles madmom / Essentia / allin1 | Licences non commerciales ou AGPL, et Python. Remplacés par l'analyse en deux passes du mode fichier. |
-| Ableton Link | SDK C++ sous GPL. L'horloge MIDI couvre la synchronisation avec les logiciels DJ. |
 | Sparkle (mises à jour auto) | Demande un serveur pour publier les mises à jour et des clés de signature. |
 | Philips Hue / Nanoleaf, texte sur matrice | Hors du cœur WLED/DMX, à ajouter si besoin. |

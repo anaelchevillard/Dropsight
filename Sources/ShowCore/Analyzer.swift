@@ -97,7 +97,7 @@ public final class MusicAnalyzer {
     var frames = 0, silentFrames = 0
     var bpmCandidate = 0.0, candidateHits = 0, octaveFactor = 1.0
     var lockUntil = -1.0, phaseLocked = false
-    var grid: BeatGrid?, gridUntil = -1.0, gridOffset = 0, gridDown: Int?
+    var grid: BeatGrid?, gridUntil = -1.0, gridOffset = 0, gridDown: Int?, gridSource = "IA"
     var styleHint: String?     // from the track's genre (player tag or online lookup)
     /// Style heard by the Discogs-EffNet model (set by its caller, kept across `newTrack`: the caller resets it); wins over `styleHint`.
     public var netStyle: String?
@@ -219,12 +219,13 @@ public final class MusicAnalyzer {
     /// Beat grid from the neural tracker (`BeatThis`), for the lights only: `output` follows its beats, tempo and "1"
     /// for `hold` seconds. The analysis keeps its own beat clock: re-anchoring it moved every per-beat window and
     /// made build-ups and drops harder to see (drop F 0.73 → 0.56 on real EDM tracks). Tap / MIDI win.
-    public func applyGrid(_ g: BeatGrid, hold: Double = 6) {
+    /// `source` names it on screen ("IA", "Link").
+    public func applyGrid(_ g: BeatGrid, hold: Double = 6, source: String = "IA") {
         guard g.period > 60.0 / 220, g.period < 60.0 / 50, state.time >= lockUntil else { return }
         let n = Int(floor((state.time - g.beat) / g.period))
         gridOffset = output.beatCount - n                                 // the beat count carries on, no jump
         if let d = g.downbeat { gridDown = ((Int(((d - g.beat) / g.period).rounded()) + gridOffset) % 4 + 4) % 4 }
-        grid = g; gridUntil = state.time + hold
+        grid = g; gridUntil = state.time + hold; gridSource = source
     }
 
     /// What the lights see: the analysis, on the neural beat grid while one is fresh.
@@ -232,7 +233,7 @@ public final class MusicAnalyzer {
         guard let g = grid, state.time < gridUntil, state.time >= lockUntil else { return state }
         var s = state
         let n = Int(floor((s.time - g.beat) / g.period))
-        s.period = g.period; s.bpm = 60 / g.period; s.tempoSource = "IA"
+        s.period = g.period; s.bpm = 60 / g.period; s.tempoSource = gridSource
         s.beatTime = g.beat + Double(n) * g.period
         s.beatCount = n + gridOffset
         if let d = gridDown { s.downbeat = d }

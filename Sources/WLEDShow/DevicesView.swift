@@ -179,6 +179,11 @@ struct ControlsView: View {
                 Toggle("Activer", isOn: $c.hotkeysEnabled)
                 ForEach(ShowAction.allCases) { a in LabeledContent(a.label, value: "⌃⌥\(a.key)") }
             }
+            SwiftUI.Section("Ableton Link (rekordbox : bouton LINK en mode Performance ; Serato, Ableton…)") {
+                Toggle("Suivre le tempo et les temps du logiciel DJ", isOn: $c.abletonLink)
+                Text("Le tempo affiché passe à « Link » quand un logiciel DJ est connecté sur ce Mac ou le même réseau.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             SwiftUI.Section("Contrôleur MIDI (pads + horloge MIDI pour caler le tempo sur un logiciel DJ)") {
                 Toggle("Activer", isOn: $c.midiEnabled)
                 ForEach(ShowAction.allCases) { a in

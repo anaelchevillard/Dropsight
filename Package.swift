@@ -6,8 +6,20 @@ let package = Package(
     platforms: [.macOS("14.2")],   // Core Audio process taps
     targets: [
         .target(name: "ShowCore"),
-        .executableTarget(name: "WLEDShow", dependencies: ["ShowCore"]),
+        // Ableton Link (GPLv2+, github.com/Ableton/link): tempo and beat shared by rekordbox, Serato, Ableton…
+        .target(
+            name: "AbletonLink", path: "Vendor/AbletonLink",
+            exclude: ["link-include", "asio", "LICENSE-Link.md", "LICENSE-asio.txt", "README.md"],
+            sources: ["src/abl_link.cpp"], publicHeadersPath: "public",
+            cxxSettings: [
+                .headerSearchPath("link-include"), .headerSearchPath("asio/include"), .headerSearchPath("public"),
+                .define("LINK_PLATFORM_MACOSX", to: "1"), .define("LINK_PLATFORM_UNIX", to: "1"),
+                .define("ASIO_STANDALONE", to: "1"), .define("ASIO_NO_TYPEID", to: "1"),
+                .define("ASIO_VERSION_NAMESPACE", to: "link_asio_1_38_2"),
+            ]),
+        .executableTarget(name: "WLEDShow", dependencies: ["ShowCore", "AbletonLink"]),
         .executableTarget(name: "ShowEval", dependencies: ["ShowCore"]),
         .testTarget(name: "ShowCoreTests", dependencies: ["ShowCore"]),
-    ]
+    ],
+    cxxLanguageStandard: .cxx17
 )

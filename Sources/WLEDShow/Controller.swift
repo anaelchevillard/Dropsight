@@ -40,6 +40,8 @@ final class ShowController: ObservableObject {
     @AppStorage("oscPort") var oscPort = 9000 { didSet { setupControls() } }
     @AppStorage("hotkeysEnabled") var hotkeysEnabled = true { didSet { setupControls() } }
     @AppStorage("midiEnabled") var midiEnabled = true { didSet { setupControls() } }
+    @AppStorage("abletonLink") var abletonLink = true { didSet { setupControls() } }
+    private var link: LinkClock?
     @AppStorage("dropBias") var dropBias = 1.0
     @AppStorage("onboarded") var onboarded = false
 
@@ -460,6 +462,7 @@ final class ShowController: ObservableObject {
         midi?.stop(); midi = nil
         osc?.stop(); osc = nil
         hotkeys?.stop(); hotkeys = nil
+        if abletonLink != (link != nil) { link = abletonLink ? LinkClock() : nil; pipeline.setLink(link) }
         if midiEnabled {
             midi = MIDIInput(onNote: { [weak self] n in self?.midiNote(n) },
                              onClockBeat: { [weak self] host, bpm in
