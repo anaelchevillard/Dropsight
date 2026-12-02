@@ -1,5 +1,6 @@
 // Control page of wLED Music Show. The app does all the work: this page shows its state (polled ~15 times a second)
 // and sends commands. No logic of its own, so a phone on the Wi-Fi shows exactly what the Mac shows.
+// This file: tabs, the live tab and what every tab shares. setup.js: room, devices, library, analysis, settings.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -7,12 +8,14 @@ const momentColor = {
   "Silence": "#8b8b94", "Intro": "#7aa2ff", "Couplet": "#4cd0c0", "Refrain": "#c879ff",
   "Montée": "#ff9f0a", "DROP": "#ff5a5a", "Break": "#7aa2ff",
 };
-let layout = null, state = null, editing = null;
+let layout = null, layoutID = null, state = null, editing = null, tab = "live";
+const onState = [];          // other tabs' renderers, called with every new state
 
 async function cmd(body) {
   try {
     const r = await fetch("/api/cmd", { method: "POST", headers: { "X-Show": "1" }, body: JSON.stringify(body) });
     if (r.ok) render(await r.json());
+    if (tab !== "live") refreshConfig();          // the other tabs show the settings: read them back at once
   } catch { /* the next poll shows the truth */ }
 }
 const set = (name, value) => cmd({ a: "set", name, value });
@@ -21,11 +24,22 @@ const hold = (name, on) => cmd({ a: "hold", name, on });
 
 async function poll() {
   try {
-    if (!layout) layout = await (await fetch("/api/layout")).json();
-    render(await (await fetch("/api/state")).json());
-  } catch { $("status").textContent = "App injoignable"; }
+    const s = await (await fetch("/api/state")).json();
+    if (!layout || s.layoutID !== layoutID) { layout = await (await fetch("/api/layout")).json(); layoutID = s.layoutID; }
+    render(s);
+  } catch { $("status").textContent = t("App injoignable"); }
   setTimeout(poll, document.hidden ? 1000 : 66);   // hidden tab or phone in the pocket: 1 poll a second
 }
+
+// Tabs: #live, #room… (the app's menus open them too)
+function showTab() {
+  tab = (location.hash || "#live").slice(1);
+  if (!$(tab)?.classList.contains("page")) tab = "live";
+  for (const p of document.querySelectorAll(".page")) p.hidden = p.id !== tab;
+  for (const a of document.querySelectorAll("#tabs a")) a.classList.toggle("on", a.getAttribute("href") === "#" + tab);
+  tabShown(tab);
+}
+addEventListener("hashchange", showTab);
 
 // Lists are rebuilt only when what they show changed: rebuilding at every poll would eat clicks.
 function changed(el, v) {
@@ -46,50 +60,54 @@ function button(text, onClick, small) {
 function render(s) {
   state = s;
   document.documentElement.style.setProperty("--accent", s.running ? (momentColor[s.moment] || "#8b8b94") : "#8b8b94");
-  $("moment").textContent = s.running ? s.moment : "Show arrêté";
-  $("detail").textContent = s.running ? s.detail : (s.status || "Lance le show pour voir le plafond s'allumer.");
   $("bpm").textContent = s.bpm > 0 ? s.bpm : "—";
-  $("tempoSrc").textContent = s.tempo;
+  $("tempoSrc").textContent = s.tempo === "Auto" ? "" : s.tempo;
   $("tempoSrc").className = s.tempo === "Link" ? "link" : "";
   [...$("beats").children].forEach((d, i) => d.classList.toggle("on", s.running && i === s.beat));
-  $("run").textContent = s.running ? "Arrêter" : "Lancer";
+  $("run").textContent = t(s.running ? "Arrêter" : "Lancer");
   $("run").classList.toggle("stop", s.running);
+  for (const f of onState) f(s);
+  if (tab === "live") renderLive(s);
+}
 
+function renderLive(s) {
+  $("moment").textContent = s.running ? t(s.moment) : t("Show arrêté");
+  $("detail").textContent = s.running ? s.detail : (s.status || t("Lance le show pour voir le plafond s'allumer."));
   for (const k of ["brightness", "darkness", "strobe"]) if (editing !== k) $(k).value = s[k];
   $("quantize").checked = s.quantize;
   document.querySelector("[data-hold=strobe]").classList.toggle("on", s.strobeHold);
   document.querySelector("[data-hold=blackout]").classList.toggle("on", s.blackout);
-  $("manualTag").textContent = s.manual ? "manuel" : "";
+  $("manualTag").textContent = s.manual ? t("manuel") : "";
   $("auto").disabled = !s.manual;
 
   if (layout) {
-    list($("moments"), "m", [null, ...layout.moments].map((m) => [m, s.manualMoment === m, !s.manualMoment && s.music === m]), ([m, on, live]) => {
-      const b = button(m ?? "Auto", () => set("moment", on && m ? null : m));
+    list($("moments"), "m", [null, ...layout.moments].map((m) => [m, s.manualMoment === m, !s.manualMoment && s.music === m, LANG]), ([m, on, live]) => {
+      const b = button(m ? t(m) : t("Auto"), () => set("moment", on && m ? null : m));
       b.classList.toggle("on", on); b.classList.toggle("live", live);
       return b;
     });
-    if (changed($("looks"), [s.manualLook, s.playingLook, s.lookName, s.keepLook])) renderLooks(s);
+    if (changed($("looks"), [s.manualLook, s.playingLook, s.lookName, s.keepLook, LANG])) renderLooks(s);
   }
-  if (changed($("scenes"), [s.scenes, s.manualScene, s.playingScene])) renderScenes(s);
+  if (changed($("scenes"), [s.scenes, s.manualScene, s.playingScene, LANG])) renderScenes(s);
   [...$("speed").children].forEach((b) => b.classList.toggle("on", Number(b.dataset.speed) === s.speed));
-  list($("memories"), "mem", s.memories, (m, i) => {
-    const b = button(m ? m.name : String(i + 1), () => cmd({ a: "memory", i }), m ? m.moment : "vide");
-    b.title = m ? "Rappeler" : "Enregistrer ce qui est choisi";
+  list($("memories"), "mem", s.memories.map((m) => [m, LANG]), ([m], i) => {
+    const b = button(m ? t(m.name) : String(i + 1), () => cmd({ a: "memory", i }), m ? t(m.moment) : t("vide"));
+    b.title = t(m ? "Rappeler" : "Enregistrer ce qui est choisi");
     b.addEventListener("contextmenu", (e) => { e.preventDefault(); if (m) cmd({ a: "memory", i, clear: true }); });
     return b;
   });
-  if (changed($("source"), [s.sources, s.source])) renderSources(s);
+  if (changed($("source"), [s.sources, s.source, LANG])) renderSources(s);
   $("pickFile").hidden = $("demo").hidden = s.source !== "file";
-  $("pickFile").textContent = s.track ? `${s.track} · changer…` : "Choisir un fichier…";
-  $("status").textContent = s.loading != null ? `Analyse ${Math.round(s.loading * 100)} %` : "";
-  draw(s.colors);
+  $("pickFile").textContent = s.track ? `${s.track} · ${t("changer…")}` : t("Choisir un fichier…");
+  $("status").textContent = s.loading != null ? tf("Analyse %@ %", Math.round(s.loading * 100)) : "";
+  draw($("ceiling"), s.colors);
 }
 
 function renderScenes(s) {
   const el = $("scenes");
-  el.replaceChildren(button(s.playingScene != null && s.manualScene == null ? `Auto · ${s.scenes[s.playingScene]}` : "Auto", () => set("scene", null)),
+  el.replaceChildren(button(s.playingScene != null && s.manualScene == null ? `${t("Auto")} · ${t(s.scenes[s.playingScene])}` : t("Auto"), () => set("scene", null)),
     ...s.scenes.map((n, i) => {
-      const b = button(n, () => set("scene", s.manualScene === i ? null : i), i < 10 ? String((i + 1) % 10) : "");
+      const b = button(t(n), () => set("scene", s.manualScene === i ? null : i), i < 10 ? String((i + 1) % 10) : "");
       b.classList.toggle("on", s.manualScene === i);
       b.classList.toggle("live", s.manualScene == null && s.playingScene === i);
       return b;
@@ -98,19 +116,19 @@ function renderScenes(s) {
 }
 
 function renderLooks(s) {
-  const auto = button(s.lookName ? `Auto · ${s.lookName}` : "Auto", () => set("look", null));
+  const auto = button(s.lookName ? `${t("Auto")} · ${t(s.lookName)}` : t("Auto"), () => set("look", null));
   auto.className = "auto" + (s.manualLook == null ? " on" : "");
-  const other = button("Autres", () => act("palette")); other.className = "auto"; other.title = "C";
-  const keep = button("Garder", () => act("keepLook")); keep.className = "auto" + (s.keepLook ? " on" : "");
-  keep.title = "Garder ces couleurs au morceau suivant";
+  const other = button(t("Autres"), () => act("palette")); other.className = "auto"; other.title = "C";
+  const keep = button(t("Garder"), () => act("keepLook")); keep.className = "auto" + (s.keepLook ? " on" : "");
+  keep.title = t("Garder ces couleurs au morceau suivant");
   const rainbow = button("", () => set("look", s.manualLook === -1 ? null : -1));
-  rainbow.className = "rainbow" + (s.manualLook === -1 ? " on" : ""); rainbow.title = "Arc-en-ciel";
+  rainbow.className = "rainbow" + (s.manualLook === -1 ? " on" : ""); rainbow.title = t("Arc-en-ciel");
   const white = button("", () => set("look", s.manualLook === -2 ? null : -2));
-  white.className = "white" + (s.manualLook === -2 ? " on" : ""); white.title = "Blanc";
+  white.className = "white" + (s.manualLook === -2 ? " on" : ""); white.title = t("Blanc");
   $("looks").replaceChildren(auto, other, keep, rainbow, white, ...layout.looks.map((trio, i) => {
     const b = document.createElement("button");
     for (const c of trio) { const sp = document.createElement("span"); sp.style.background = "#" + c; b.append(sp); }
-    b.title = `Trio ${i + 1}`;
+    b.title = `${t("Trio")} ${i + 1}`;
     b.classList.toggle("on", s.manualLook === i);
     b.classList.toggle("live", s.manualLook == null && s.playingLook === i);
     b.addEventListener("click", () => set("look", s.manualLook === i ? null : i));
@@ -119,17 +137,23 @@ function renderLooks(s) {
 }
 
 function renderSources(s) {
-  $("source").replaceChildren(...s.sources.map((o) => new Option(o.name, o.id, false, o.id === s.source)));
+  $("source").replaceChildren(...s.sources.map((o) => new Option(t(o.name), o.id, false, o.id === s.source)));
 }
 
-// The ceiling seen from above: every LED at its place, lit with its colour.
-function draw(hex) {
-  const cv = $("ceiling"), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+/// Sizes a canvas to its box at the screen's resolution; returns its 2D context, cleared.
+function canvas2d(cv) {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) {
     cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
   }
   const g = cv.getContext("2d");
   g.clearRect(0, 0, cv.width, cv.height);
+  return g;
+}
+
+// The room seen from above: every LED at its place, lit with its colour.
+function draw(cv, hex) {
+  const g = canvas2d(cv), dpr = window.devicePixelRatio || 1;
   if (!layout || !hex) return;
   const pts = layout.points, pad = 24 * dpr, w = cv.width - 2 * pad, h = cv.height - 2 * pad, rad = 3 * dpr;
   for (let i = 0; i < pts.length && i * 6 < hex.length; i++) {
@@ -165,10 +189,10 @@ for (const b of document.querySelectorAll("[data-hold]")) {
   b.addEventListener("pointerup", () => { if (!wasOn && performance.now() - downAt > 300) hold(b.dataset.hold, false); });
 }
 
-// Keyboard
+// Keyboard (live tab only: the other tabs have text fields)
 const held = new Set();
 addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "SELECT") return;
+  if (tab !== "live" || e.metaKey || e.ctrlKey || e.altKey || ["SELECT", "INPUT", "TEXTAREA"].includes(e.target.tagName)) return;
   const k = e.key.toLowerCase();
   if (e.repeat) { if ("bs".includes(k)) e.preventDefault(); return; }
   const s = state;
@@ -191,5 +215,3 @@ addEventListener("keyup", (e) => {
   const k = e.key.toLowerCase();
   if (held.delete(k)) hold(k === "b" ? "blackout" : "strobe", false);
 });
-
-poll();

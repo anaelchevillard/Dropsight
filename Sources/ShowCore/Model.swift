@@ -37,6 +37,9 @@ public struct Zone: Codable, Identifiable, Hashable {
     public var startChannel = 1
     /// DMX channels per fixture: R G B W, D dimmer, S strobe, P pan, T tilt, F fog, - unused.
     public var layout = "RGB"
+    /// Placed by hand in the room editor: the automatic ceiling layout of its chain leaves it where it is.
+    /// Optional so settings saved before it existed still load.
+    public var placed: Bool?
     public init() {}
 
     /// Cuts one LED chain into `count` strips of equal length (leftover LEDs go to the last one).
@@ -47,6 +50,7 @@ public struct Zone: Codable, Identifiable, Hashable {
             var z = self
             z.id = i == 0 ? id : UUID()
             z.name = "Bande \(i + 1)"
+            z.placed = nil          // cut again: laid out again
             z.ledCount = i == n - 1 ? ledCount - per * (n - 1) : per
             z.matrixWidth = 0
             return z
@@ -63,11 +67,57 @@ public struct Zone: Codable, Identifiable, Hashable {
             var z = s
             z.offset = next
             next += z.ledCount
+            guard z.placed != true else { return z }
             let y = (Float(i) + 0.5) / Float(strips.count)
             let a = SIMD3<Float>(0.1, y, 0.95), b = SIMD3<Float>(0.9, y, 0.95)
             (z.start, z.end) = i % 2 == 0 ? (a, b) : (b, a)
             return z
         }
+    }
+}
+
+/// Ready-made room layouts for the placement editor. Zones are placed in list order (a WLED chain stays in cable
+/// order, so a strip running round the room flows from one wall to the next).
+public enum RoomPreset: String, CaseIterable, Codable {
+    case ceiling, perimeter, floor, wall, corners
+
+    public func apply(to zones: [Zone]) -> [Zone] {
+        let n = zones.count
+        return zones.enumerated().map { i, z0 in
+            var z = z0
+            let f = Float(i), k = Float(max(1, n))
+            switch self {
+            case .ceiling:      // parallel strips across the ceiling, wired in S
+                let y = (f + 0.5) / k
+                let a = SIMD3<Float>(0.1, y, 0.97), b = SIMD3<Float>(0.9, y, 0.97)
+                (z.start, z.end) = i % 2 == 0 ? (a, b) : (b, a)
+            case .perimeter, .floor:   // one after the other round the walls, high up or along the floor
+                let h: Float = self == .floor ? 0.03 : 0.92
+                (z.start, z.end) = (Self.around(f / k, h), Self.around((f + 1) / k, h))
+            case .wall:         // behind a screen / desk: horizontal strips on the front wall, one above the other
+                let h = n == 1 ? 0.5 : 0.25 + 0.55 * f / (k - 1)
+                (z.start, z.end) = (SIMD3(0.15, 0.02, h), SIMD3(0.85, 0.02, h))
+            case .corners:      // vertical strips, floor to ceiling, in the corners then along the walls
+                let corners: [SIMD2<Float>] = [.init(0.03, 0.03), .init(0.97, 0.03), .init(0.97, 0.97), .init(0.03, 0.97)]
+                let c = i < 4 ? corners[i] : { let p = Self.around((f - 4 + 0.5) / max(1, k - 4), 0); return SIMD2(p.x, p.y) }()
+                (z.start, z.end) = (SIMD3(c.x, c.y, 0.03), SIMD3(c.x, c.y, 0.97))
+            }
+            z.placed = true
+            return z
+        }
+    }
+
+    /// Point at `t` (0…1) of the way round the room's walls, clockwise from the front-left corner, at height `h`.
+    static func around(_ t: Float, _ h: Float) -> SIMD3<Float> {
+        let d = (t - Foundation.floor(t)) * 4, side = min(3, Int(d)), u = d - Float(side)
+        let lo: Float = 0.03, hi: Float = 0.97, a = lo + (hi - lo) * u
+        let p: SIMD2<Float> = switch side {
+        case 0: .init(a, lo)
+        case 1: .init(hi, a)
+        case 2: .init(lo + hi - a, hi)
+        default: .init(lo, lo + hi - a)
+        }
+        return SIMD3(p.x, p.y, h)
     }
 }
 

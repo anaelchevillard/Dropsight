@@ -10,6 +10,8 @@ extension ShowController {
         switch (method, path) {
         case ("GET", "/api/state"): return (200, json(webState()))
         case ("GET", "/api/layout"): return (200, json(webLayout()))
+        case ("GET", "/api/config"): return (200, json(webConfig()))
+        case ("GET", "/api/history"): return (200, json(webHistory()))
         case ("POST", "/api/cmd"):
             guard let cmd = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return (400, Data()) }
             webCommand(cmd)
@@ -24,7 +26,7 @@ extension ShowController {
     private func webLayout() -> [String: Any] {
         let p = layout.positions, step = previewStep
         return [
-            "points": stride(from: 0, to: p.count, by: step).map { [Double(p[$0].x), Double(p[$0].y)] },
+            "points": stride(from: 0, to: p.count, by: step).map { [Double(p[$0].x), Double(p[$0].y), Double(p[$0].z)] },
             "looks": ShowEngine.looks.map { [hex($0.0), hex($0.1), hex($0.2)] },
             "moments": Self.moments.map(\.rawValue),
             "ambiances": Ambiance.allCases.map(\.rawValue),
@@ -41,7 +43,7 @@ extension ShowController {
         }
         let scenes = ShowEngine.sceneNames(shown)
         return [
-            "running": running, "status": status,
+            "running": running, "status": status, "layoutID": zones.hashValue,
             "moment": shown.rawValue, "music": m.section.rawValue, "forced": manualSection != nil,
             "detail": webDetail, "bpm": m.bpm.rounded(), "tempo": m.tempoSource, "beat": m.bpm > 0 ? m.beatInBar : -1,
             "colors": colorHex,
@@ -96,13 +98,13 @@ extension ShowController {
             case "look": manualLook = (value as? Int).flatMap { ShowEngine.looks.indices.contains($0) || $0 == ShowEngine.rainbow || $0 == ShowEngine.white ? $0 : nil }
             case "ambiance": if let a = (value as? String).flatMap(Ambiance.init(rawValue:)) { setAmbiance(a) }
             case "source": if let s = value as? String, s.isEmpty || s == "file" || apps.contains(where: { $0.id == s }) { source = s }
-            default: break
+            default: setSetting(name, value)
             }
-        default: break
+        default: webSetup(c)
         }
     }
 
-    private func json(_ v: Any) -> Data { (try? JSONSerialization.data(withJSONObject: v)) ?? Data("{}".utf8) }
+    func json(_ v: Any) -> Data { (try? JSONSerialization.data(withJSONObject: v)) ?? Data("{}".utf8) }
 }
 
 private func hex(_ c: RGB) -> String {

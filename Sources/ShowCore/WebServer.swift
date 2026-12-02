@@ -84,6 +84,7 @@ public final class WebServer {
         case "css": "text/css; charset=utf-8"
         case "svg": "image/svg+xml"
         case "png": "image/png"
+        case "json": "application/json; charset=utf-8"
         default: "application/octet-stream"
         }
         reply(200, type, data)

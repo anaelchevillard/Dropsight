@@ -45,6 +45,10 @@ final class ShowController: ObservableObject {
     private var webServer: WebServer?
     private var link: LinkClock?
     @AppStorage("dropBias") var dropBias = 1.0
+    /// Room size in metres (width, depth, height): only for drawing the room editor to scale.
+    @AppStorage("roomSize") var roomSize = "5,4,2.5"
+    /// Interface language ("" = the system's): the page and the app's menus and messages.
+    @AppStorage("language") var language = ""
     @AppStorage("onboarded") var onboarded = false
 
     // Runtime
@@ -105,7 +109,6 @@ final class ShowController: ObservableObject {
     private var monitor: Task<Void, Never>?
     private var osc: OSCServer?
     private var hotkeys: HotKeys?
-    private var historyID = 0
     private var warnedSilence = false
 
     init() {
@@ -294,8 +297,7 @@ final class ShowController: ObservableObject {
             dislikedLooks = s.dislikedLooks
             UserDefaults.standard.set(Array(dislikedLooks), forKey: "dislikedLooks")
         }
-        historyID += 1
-        history.append(HistoryPoint(id: historyID, t: CACurrentMediaTime(), level: s.state.level, bpm: s.state.bpm, section: s.state.section))
+        history.append(HistoryPoint(t: CACurrentMediaTime(), level: s.state.level, bpm: s.state.bpm, section: s.state.section))
         if history.count > 1800 { history.removeFirst(history.count - 1800) }
         // Only pure digital silence since the start, while an app plays = the audio permission is missing.
         // (A few silent seconds once sound came through are just a pause: no warning.)
@@ -587,7 +589,7 @@ final class ShowController: ObservableObject {
     }
 
     /// Static files of the page: in the app's Resources, or `Web/` of the repo when run with `swift run`.
-    static let webDir: URL = {
+    nonisolated static let webDir: URL = {
         if let r = Bundle.main.resourceURL?.appendingPathComponent("Web"), FileManager.default.fileExists(atPath: r.path) { return r }
         return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Web")
@@ -635,12 +637,12 @@ func hexRGB(_ v: UInt32) -> RGB {
     RGB(Float((v >> 16) & 0xFF), Float((v >> 8) & 0xFF), Float(v & 0xFF)) / 255
 }
 
-extension RGB {
-    var color: Color { Color(red: Double(x), green: Double(y), blue: Double(z)) }
-    init(_ c: Color) {
-        let n = NSColor(c).usingColorSpace(.sRGB) ?? .white
-        self.init(Float(n.redComponent), Float(n.greenComponent), Float(n.blueComponent))
-    }
+/// One point of the analysis chart (Analyse tab).
+struct HistoryPoint {
+    let t: Double
+    let level: Float
+    let bpm: Double
+    let section: ShowCore.Section
 }
 
 struct Memory: Codable, Equatable {

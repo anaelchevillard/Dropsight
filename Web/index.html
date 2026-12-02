@@ -9,59 +9,221 @@
 <link rel="apple-touch-icon" href="icon.png">
 </head>
 <body>
+<nav id="top">
+  <img src="icon.png" alt="" class="logo">
+  <div class="tabs" id="tabs">
+    <a href="#live" data-t>Live</a>
+    <a href="#room" data-t>Salle</a>
+    <a href="#devices" data-t>Appareils</a>
+    <a href="#library" data-t>Bibliothèque</a>
+    <a href="#analysis" data-t>Analyse</a>
+    <a href="#settings" data-t>Réglages</a>
+  </div>
+  <div class="tempo">
+    <span class="beats" id="beats"><i></i><i></i><i></i><i></i></span>
+    <span id="bpm">—</span><small id="tempoSrc"></small>
+  </div>
+  <button id="run" class="primary" data-t>Lancer</button>
+</nav>
+
 <main>
-  <header>
-    <div class="now">
-      <h1 id="moment">Show arrêté</h1>
-      <p id="detail"></p>
-    </div>
-    <div class="tempo">
-      <span class="beats" id="beats"><i></i><i></i><i></i><i></i></span>
-      <span id="bpm">—</span><small id="tempoSrc"></small>
-    </div>
-    <button id="run" class="primary">Lancer</button>
-  </header>
+<!-- LIVE -->
+<section id="live" class="page">
+  <div class="now">
+    <h1 id="moment" data-t>Show arrêté</h1>
+    <p id="detail"></p>
+  </div>
 
   <canvas id="ceiling"></canvas>
 
-  <section class="faders">
-    <label>Luminosité <input type="range" id="brightness" min="0.05" max="1" step="0.01"></label>
-    <label title="À gauche plus de LEDs allumées, à droite la pièce reste noire entre les coups">Obscurité <input type="range" id="darkness" min="0" max="1" step="0.01"></label>
-    <label title="Combien de flashs le show automatique se permet">Strobe auto <input type="range" id="strobe" min="0" max="1" step="0.01"></label>
-  </section>
+  <div class="faders">
+    <label><span data-t>Luminosité</span> <input type="range" id="brightness" min="0.05" max="1" step="0.01"></label>
+    <label data-t-title title="À gauche plus de LEDs allumées, à droite la pièce reste noire entre les coups"><span data-t>Obscurité</span> <input type="range" id="darkness" min="0" max="1" step="0.01"></label>
+    <label data-t-title title="Combien de flashs le show automatique se permet"><span data-t>Strobe auto</span> <input type="range" id="strobe" min="0" max="1" step="0.01"></label>
+  </div>
 
-  <section class="quick">
-    <button data-press="flash" title="E">Flash</button>
-    <button data-hold="strobe" title="S · maintenir">Strobe</button>
-    <button data-hold="blackout" title="B · maintenir">Blackout</button>
-    <button data-press="drop" class="drop" title="Entrée">Drop</button>
-  </section>
+  <div class="quick">
+    <button data-press="flash" title="E" data-t>Flash</button>
+    <button data-hold="strobe" title="S" data-t>Strobe</button>
+    <button data-hold="blackout" title="B" data-t>Blackout</button>
+    <button data-press="drop" class="drop" title="Enter" data-t>Drop</button>
+  </div>
 
   <details id="more">
-    <summary>Prendre la main <span id="manualTag"></span></summary>
+    <summary><span data-t>Prendre la main</span> <span id="manualTag"></span></summary>
 
-    <div class="row"><h2>Moment</h2><div class="chips" id="moments"></div></div>
-    <div class="row"><h2>Effet</h2><div class="chips" id="scenes"></div></div>
-    <div class="row"><h2>Couleurs</h2><div class="swatches" id="looks"></div></div>
-    <div class="row"><h2>Vitesse</h2>
-      <div class="chips" id="speed"><button data-speed="0.5">Moitié</button><button data-speed="1">Normale</button><button data-speed="2">Double</button></div>
+    <div class="row"><h2 data-t>Moment</h2><div class="chips" id="moments"></div></div>
+    <div class="row"><h2 data-t>Effet</h2><div class="chips" id="scenes"></div></div>
+    <div class="row"><h2 data-t>Couleurs</h2><div class="swatches" id="looks"></div></div>
+    <div class="row"><h2 data-t>Vitesse</h2>
+      <div class="chips" id="speed"><button data-speed="0.5" data-t>Moitié</button><button data-speed="1" data-t>Normale</button><button data-speed="2" data-t>Double</button></div>
     </div>
-    <div class="row"><h2>Mémoires</h2><div class="chips" id="memories"></div></div>
+    <div class="row"><h2 data-t>Mémoires</h2><div class="chips" id="memories"></div></div>
     <div class="row last">
-      <label class="check"><input type="checkbox" id="quantize"> Attendre le début de la mesure</label>
-      <button id="auto">Tout remettre en auto</button>
+      <label class="check"><input type="checkbox" id="quantize"> <span data-t>Attendre le début de la mesure</span></label>
+      <button id="auto" data-t>Tout remettre en auto</button>
     </div>
-    <p class="hint">Sur Auto, la musique décide. Une mémoire vide enregistre ce qui est choisi ; pleine, elle le rappelle (clic droit pour l'effacer).
-      Clavier : Espace tap · Entrée drop · 1-0 effets · ← → effet · E flash · S/B maintenus · F figer · C autres couleurs · A auto.</p>
+    <p class="hint" data-t>Sur Auto, la musique décide. Une mémoire vide enregistre ce qui est choisi ; pleine, elle le rappelle (clic droit pour l'effacer). Clavier : Espace tap · Entrée drop · 1-0 effets · ← → effet · E flash · S/B maintenus · F figer · C autres couleurs · A auto.</p>
   </details>
 
   <footer>
-    <select id="source" aria-label="Source du son"></select>
-    <button id="pickFile" hidden>Choisir un fichier…</button>
-    <button id="demo" hidden>Démo</button>
+    <select id="source" data-t-aria aria-label="Source du son"></select>
+    <button id="pickFile" hidden data-t>Choisir un fichier…</button>
+    <button id="demo" hidden data-t>Démo</button>
     <span id="status"></span>
   </footer>
+</section>
+
+<!-- ROOM -->
+<section id="room" class="page" hidden>
+  <div class="bar">
+    <span data-t>Disposition toute faite</span>
+    <select id="preset">
+      <option value="ceiling" data-t>Au plafond (bandes parallèles)</option>
+      <option value="perimeter" data-t>Tout autour, en haut des murs</option>
+      <option value="floor" data-t>Tout autour, au ras du sol</option>
+      <option value="wall" data-t>Sur un mur (derrière un écran, un bureau)</option>
+      <option value="corners" data-t>Verticales dans les coins</option>
+    </select>
+    <button id="applyPreset" data-t>Appliquer</button>
+    <span class="grow"></span>
+    <span data-t>Pièce (m)</span>
+    <input type="number" id="roomW" min="0.5" max="100" step="0.1" class="num" data-t-title title="Largeur">
+    × <input type="number" id="roomD" min="0.5" max="100" step="0.1" class="num" data-t-title title="Profondeur">
+    × <input type="number" id="roomH" min="0.5" max="20" step="0.1" class="num" data-t-title title="Hauteur">
+  </div>
+  <div class="split">
+    <div class="views">
+      <canvas id="plan"></canvas>
+      <canvas id="view3d"></canvas>
+    </div>
+    <aside id="placeBox">
+      <p class="hint" id="placeHint" data-t>Vue de dessus : clique une bande pour la choisir, glisse-la ou tire ses extrémités (● début, ■ fin). La vue 3D tourne à la souris.</p>
+      <div id="placeEdit" hidden>
+        <h3 id="placeName"></h3>
+        <label class="field"><span data-t>Hauteur du début</span><input type="range" id="zStart" min="0" max="1" step="0.01"><output id="zStartV"></output></label>
+        <label class="field"><span data-t>Hauteur de la fin</span><input type="range" id="zEnd" min="0" max="1" step="0.01"><output id="zEndV"></output></label>
+        <div class="chips">
+          <button id="flip" data-t>Inverser le sens</button>
+          <button id="vertical" data-t>Mettre à la verticale</button>
+          <button id="horizontal" data-t>Mettre à l'horizontale</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- DEVICES -->
+<section id="devices" class="page" hidden>
+  <div class="split">
+    <div class="col">
+      <h2 data-t>Détectés sur le réseau</h2>
+      <div id="found" class="list"></div>
+      <h2 data-t>Zones du show</h2>
+      <div id="zones" class="list"></div>
+      <div class="chips">
+        <select id="newKind"></select><button id="addZone" data-t>Ajouter une zone</button>
+        <button id="check" data-t>Tester</button>
+      </div>
+      <h2 data-t>Configurations</h2>
+      <div id="setups" class="list"></div>
+      <div class="chips"><input id="setupName" data-t-ph placeholder="Nom (ex. Salon)"><button id="saveSetup" data-t>Enregistrer</button></div>
+    </div>
+    <aside class="col" id="zoneBox">
+      <p class="hint" id="zoneHint" data-t>Choisis une zone pour la régler. Elle s'allume en rouge sur les vraies LEDs.</p>
+      <div id="zoneEdit" hidden>
+        <label class="field"><span data-t>Nom</span><input id="zName"></label>
+        <label class="check"><input type="checkbox" id="zEnabled"> <span data-t>Active</span></label>
+        <label class="field"><span data-t>Rôle</span><select id="zRole"></select></label>
+        <label class="field"><span data-t>Sortie</span><select id="zKind"></select></label>
+        <label class="field"><span data-t>Adresse IP</span><input id="zHost" placeholder="192.168.1.50"></label>
+        <div id="zWled">
+          <label class="field"><span data-t>Bandes sur ce câble DATA</span><input type="number" id="zStrips" min="1" max="12" class="num"></label>
+          <div id="zChain" class="list"></div>
+          <label class="field"><span data-t>LEDs de cette bande</span><input type="number" id="zLeds" min="1" max="4000" class="num"></label>
+          <p class="hint" data-t>Dans l'ordre du câble, sens alterné (montage en S). Ajuste les LEDs jusqu'à ce que le rouge s'arrête pile au bout de la bande : la suivante prend ou rend la différence.</p>
+          <label class="check"><input type="checkbox" id="zRgbw"> <span data-t>RGBW (LED blanche dédiée)</span></label>
+          <label class="field"><span data-t>Matrice 2D, largeur (0 = non)</span><input type="number" id="zMatrix" min="0" max="256" class="num"></label>
+        </div>
+        <div id="zDmx">
+          <label class="field"><span data-t>Projecteurs</span><input type="number" id="zFixtures" min="1" max="170" class="num"></label>
+          <label class="field"><span data-t>Univers</span><input type="number" id="zUniverse" min="0" max="32767" class="num"></label>
+          <label class="field"><span data-t>Canal de départ</span><input type="number" id="zChannel" min="1" max="512" class="num"></label>
+          <label class="field"><span data-t>Canaux par projecteur</span><input id="zLayout" placeholder="DRGBS"></label>
+          <p class="hint" data-t>R G B W = couleurs, D = dimmer, S = strobe, P/T = pan/tilt (lyres), F = machine à fumée (drops), - = inutilisé.</p>
+        </div>
+        <button id="zDelete" class="danger" data-t>Supprimer la zone</button>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- LIBRARY -->
+<section id="library" class="page" hidden>
+  <div id="libraryBox"></div>
+</section>
+
+<!-- ANALYSIS -->
+<section id="analysis" class="page" hidden>
+  <canvas id="chart"></canvas>
+  <div class="legend" id="legend"></div>
+  <div class="group">
+    <p id="dropBiasText"></p>
+    <div class="chips"><button id="resetDropBias" data-t>Réinitialiser</button></div>
+    <p class="hint" data-t>« Drop » quand un drop est raté et « Pas un drop » quand il est détecté à tort : l'app ajuste ses seuils.</p>
+    <label class="check"><input type="checkbox" data-setting="recordSessions"> <span data-t>Enregistrer les sessions (beats, sections, retours) pour régler l'analyse</span></label>
+    <div class="chips"><button id="openLog" data-t>Ouvrir le journal de l'app</button><button id="openSessions" data-t>Ouvrir le dossier des sessions</button></div>
+  </div>
+</section>
+
+<!-- SETTINGS -->
+<section id="settings" class="page" hidden>
+  <div class="cols">
+    <div class="group">
+      <h2 data-t>Rendu</h2>
+      <label class="field"><span data-t>Profil</span><select data-setting="profile" id="profile"></select></label>
+      <p class="hint warn" id="festivalWarn" data-t>Festival : strobe jusqu'à 6 flashs/s, au-delà du seuil conseillé de 3/s pour les personnes photosensibles. Préviens tes invités.</p>
+      <label class="field"><span data-t>Gamma</span><input type="range" min="1" max="3" step="0.1" data-setting="gamma"><output data-out="gamma"></output></label>
+      <label class="check"><input type="checkbox" data-setting="blackoutBeforeDrop"> <span data-t>Blackout juste avant le drop (morceaux analysés)</span></label>
+      <label class="check"><input type="checkbox" data-setting="nightTheme"> <span data-t>Ambiance de soirée : mêmes couleurs sur plusieurs morceaux</span></label>
+      <label class="check"><input type="checkbox" data-setting="turnOffOnStop"> <span data-t>Éteindre les LEDs à l'arrêt (sinon WLED reprend son effet)</span></label>
+      <label class="check"><input type="checkbox" data-setting="audioSync"> <span data-t>Envoyer l'analyse aux effets son-réactifs de WLED (audio sync)</span></label>
+      <h2 data-t>Couleurs</h2>
+      <label class="check"><input type="checkbox" data-setting="useArtwork"> <span data-t>Palette tirée de la pochette (fichiers audio)</span></label>
+      <label class="check"><input type="checkbox" data-setting="useCustomPalette"> <span data-t>Palette personnalisée (remplace l'ambiance détectée)</span></label>
+      <div class="chips" id="palette"></div>
+      <h2 data-t>Morceaux</h2>
+      <label class="check"><input type="checkbox" data-setting="recognizeTrack"> <span data-t>Reconnaître le morceau joué (Spotify / Musique)</span></label>
+      <label class="check"><input type="checkbox" data-setting="trackGenreOnline"> <span data-t>Chercher son genre en ligne (envoie titre et artiste à Deezer)</span></label>
+    </div>
+    <div class="group">
+      <h2 data-t>Synchro</h2>
+      <label class="field"><span data-t>Avance des lumières (ms)</span><input type="range" min="-400" max="400" step="5" data-setting="latencyMs"><output data-out="latencyMs"></output></label>
+      <p class="hint" data-t>Négatif = retarder les lumières (enceintes Bluetooth).</p>
+      <div class="chips"><button id="calibrate" data-t>Calibrer automatiquement (micro)</button></div>
+      <label class="check"><input type="checkbox" data-setting="abletonLink"> <span data-t>Ableton Link : suivre le tempo du logiciel DJ (rekordbox, Serato, Ableton…)</span></label>
+      <h2 data-t>Contrôles</h2>
+      <label class="check"><input type="checkbox" data-setting="hotkeysEnabled"> <span data-t>Raccourcis clavier globaux (⌃⌥ + lettre)</span></label>
+      <label class="check"><input type="checkbox" data-setting="midiEnabled"> <span data-t>Contrôleur MIDI (pads + horloge MIDI)</span></label>
+      <table class="learn" id="learn"></table>
+      <label class="check"><input type="checkbox" data-setting="oscEnabled"> <span data-t>OSC (TouchOSC, logiciels VJ…)</span></label>
+      <label class="field"><span data-t>Port OSC</span><input type="number" min="1024" max="65535" data-setting="oscPort" class="num"></label>
+      <h2 data-t>Téléphone ou tablette</h2>
+      <label class="check"><input type="checkbox" data-setting="webRemote"> <span data-t>Ouvrir cette page au réseau local</span></label>
+      <p class="hint" id="phoneURL"></p>
+      <h2 data-t>Application</h2>
+      <label class="field"><span data-t>Langue</span><select id="lang">
+        <option value="">Auto</option><option value="fr">Français</option><option value="en">English</option>
+        <option value="es">Español</option><option value="de">Deutsch</option><option value="it">Italiano</option>
+      </select></label>
+      <label class="check"><input type="checkbox" data-setting="launchAtLogin"> <span data-t>Lancer à l'ouverture de session</span></label>
+      <div class="chips"><button id="onboarding" data-t>Revoir l'accueil et les autorisations</button></div>
+    </div>
+  </div>
+</section>
 </main>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
+<script src="setup.js"></script>
 </body>
 </html>
