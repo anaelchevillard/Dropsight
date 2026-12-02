@@ -1,5 +1,11 @@
-import AppKit
+import Foundation
 import ShowCore
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if os(macOS)
+import AppKit
+#endif
 
 /// The track playing in Spotify or Music (read locally over AppleScript; macOS asks once for permission),
 /// and optionally its genre from Deezer's public API (sends the title and artist to Deezer).
@@ -26,6 +32,9 @@ final class NowPlaying {
 
     /// Only asks an app that is already running (asking a closed one would launch it).
     static func read() -> Track? {
+        #if !os(macOS)
+        return nil       // shortcut: Spotify / Music over AppleScript only; MPRIS (playerctl) would do it on Linux
+        #else
         for (id, app) in [("com.spotify.client", "Spotify"), ("com.apple.Music", "Music")]
         where !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty {
             let genre = app == "Music" ? " & linefeed & (genre of current track)" : ""
@@ -41,6 +50,7 @@ final class NowPlaying {
             }
         }
         return nil
+        #endif
     }
 
     /// Deezer album genre, mapped to the analyzer's styles (nil when it says nothing useful, e.g. "Dance").

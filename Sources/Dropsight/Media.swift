@@ -1,7 +1,10 @@
+import Foundation
+import ShowCore
+#if os(macOS)
 import AppKit
 import AVFoundation
-import ShowCore
 import SoundAnalysis
+#endif
 
 /// A local audio file, fully analyzed before playback: the show knows every drop in advance.
 struct LoadedTrack {
@@ -11,6 +14,8 @@ struct LoadedTrack {
     let palette: [RGB]?
     let timeline: Timeline
 }
+
+#if os(macOS)
 
 enum TrackLoader {
     static func load(_ url: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> LoadedTrack {
@@ -153,3 +158,4 @@ final class LatencyCalibrator {
         return deltas[deltas.count / 2] + analysisDelay + net
     }
 }
+#endif

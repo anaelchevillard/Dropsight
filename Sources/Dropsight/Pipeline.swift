@@ -1,9 +1,11 @@
+import Foundation
+import ShowCore
+#if os(macOS)
 import AVFoundation
-import Network
 import os
 import QuartzCore
-import ShowCore
 import SoundAnalysis
+#endif
 
 struct Snapshot {
     var state: MusicState
@@ -60,7 +62,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
     private var libBusy = false, lastLib = -10.0
     private let libQ = DispatchQueue(label: "library", qos: .utility)
     func setLibrary(_ l: LibraryIndex?) { q.async { [self] in library = l; recognised = nil } }
-    private let signposter = OSSignposter(subsystem: "com.wledmusicshow.app", category: "show")
+    private let signposter = OSSignposter(subsystem: "com.dropsight.app", category: "show")
     private let onUpdate: (Snapshot) -> Void
 
     init(onUpdate: @escaping (Snapshot) -> Void) { self.onUpdate = onUpdate }
@@ -135,6 +137,9 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
 
     func startFile(_ track: LoadedTrack, record: Bool) throws {
         stop()
+        #if !os(macOS)
+        throw ShowError("Lecture de fichier pas encore disponible sur le serveur")
+        #else
         let p = try AVAudioPlayer(contentsOf: track.url)
         q.sync {
             timeline = track.timeline
@@ -144,6 +149,7 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
             p.play()
             startTimer()
         }
+        #endif
     }
 
     func stop() {
@@ -341,35 +347,19 @@ final class ShowPipeline: @unchecked Sendable {  // every mutable field is only 
 // MARK: - Outputs
 
 final class OutputHub {
-    private let q: DispatchQueue
-    private var conns: [String: NWConnection] = [:]
+    private let socket = try? UDPSocket()
     private var seq: UInt8 = 0, dmxSeq: UInt8 = 0, syncCounter: UInt8 = 0, frame = 0
     var identifyHost: String?      // being set up: the show leaves it alone
 
     func sendRaw(host: String, bytes: [UInt8], rgbw: Bool) {
         seq = seq % 15 + 1
-        guard let c = conn(host, DDP.port) else { return }
-        for p in DDP.packets(bytes, sequence: seq, rgbw: rgbw, pixelOffset: 0) { c.send(content: p, completion: .idempotent) }
+        for p in DDP.packets(bytes, sequence: seq, rgbw: rgbw, pixelOffset: 0) { socket?.send(p, to: host, port: DDP.port) }
     }
     private let cid = UUID()
 
-    init(queue: DispatchQueue) { q = queue }
+    init(queue: DispatchQueue) {}
 
-    private func conn(_ host: String, _ port: UInt16) -> NWConnection? {
-        let host = host.trimmingCharacters(in: .whitespaces)
-        guard !host.isEmpty, let p = NWEndpoint.Port(rawValue: port) else { return nil }
-        let key = "\(host):\(port)"
-        if let c = conns[key] { return c }
-        let c = NWConnection(host: .init(host), port: p, using: .udp)
-        c.start(queue: q)
-        conns[key] = c
-        return c
-    }
-
-    func reset() {
-        conns.values.forEach { $0.cancel() }
-        conns = [:]
-    }
+    func reset() {}
 
     func send(engine: ShowEngine, colors: [RGB], state: MusicState, audioSync: Bool, peak: Bool) {
         seq = seq % 15 + 1
@@ -381,10 +371,8 @@ final class OutputHub {
             let bytes = engine.bytes(zone: i, from: colors)
             switch z.kind {
             case .wled:
-                guard z.host != identifyHost, let c = conn(z.host, DDP.port) else { continue }
-                for p in DDP.packets(bytes, sequence: seq, rgbw: z.rgbw, pixelOffset: z.offset) {
-                    c.send(content: p, completion: .idempotent)
-                }
+                guard z.host != identifyHost else { continue }
+                for p in DDP.packets(bytes, sequence: seq, rgbw: z.rgbw, pixelOffset: z.offset) { socket?.send(p, to: z.host, port: DDP.port) }
             case .artnet, .sacn:
                 let layout = Array(z.layout.uppercased())
                 let stride = z.rgbw ? 4 : 3
@@ -414,19 +402,27 @@ final class OutputHub {
         }
         for u in universes.values {
             if u.kind == .artnet {
-                conn(u.host, ArtNet.port)?.send(content: ArtNet.dmx(universe: u.universe, sequence: dmxSeq, data: u.data), completion: .idempotent)
+                socket?.send(ArtNet.dmx(universe: u.universe, sequence: dmxSeq, data: u.data), to: u.host, port: ArtNet.port)
             } else {
-                conn(u.host, SACN.port)?.send(content: SACN.dmx(universe: u.universe, sequence: dmxSeq, data: u.data, cid: cid), completion: .idempotent)
+                socket?.send(SACN.dmx(universe: u.universe, sequence: dmxSeq, data: u.data, cid: cid), to: u.host, port: SACN.port)
             }
         }
-        if audioSync, frame % 2 == 0, let c = conn(WLEDAudioSync.group, WLEDAudioSync.port) {
+        if audioSync, frame % 2 == 0 {
             syncCounter = syncCounter &+ 1
-            c.send(content: WLEDAudioSync.packet(state, counter: syncCounter, peak: peak), completion: .idempotent)
+            socket?.send(WLEDAudioSync.packet(state, counter: syncCounter, peak: peak), to: WLEDAudioSync.group, port: WLEDAudioSync.port)
         }
     }
 }
 
 // MARK: - Vocals (Apple SoundAnalysis built-in classifier)
+
+#if !os(macOS)
+// shortcut: no singing detector off the Mac, the analysis then guesses vocals without it.
+final class VocalDetector {
+    init?(sampleRate: Double, onValue: @escaping (Float) -> Void) { return nil }
+    func feed(_ s: [Float]) {}
+}
+#else
 
 final class VocalDetector: NSObject, SNResultsObserving {
     private let analyzer: SNAudioStreamAnalyzer
@@ -461,6 +457,8 @@ final class VocalDetector: NSObject, SNResultsObserving {
     }
 }
 
+#endif
+
 // MARK: - Session recording (to tune the analysis on real tracks)
 
 /// Session log (.jsonl). Live sessions also keep the audio (.caf) and the desk feedback as `.labels`
@@ -468,9 +466,15 @@ final class VocalDetector: NSObject, SNResultsObserving {
 final class SessionRecorder {
     private let fh: FileHandle?
     private var labels: FileHandle?
+    let url: URL
+    #if !os(macOS)
+    // shortcut: the server logs the session but not its audio
+    convenience init(audioSampleRate sr: Double) { self.init() }
+    func audio(_ samples: [Float]) {}
+    func finish() {}
+    #else
     private var file: AVAudioFile?
     private var format: AVAudioFormat?
-    let url: URL
 
     convenience init(audioSampleRate sr: Double) {
         self.init()
@@ -499,22 +503,23 @@ final class SessionRecorder {
         encoder.async { try? file.write(from: b) }
     }
 
-    init() {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("wLED Music Show/Sessions", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        url = dir.appendingPathComponent("\(f.string(from: Date())).jsonl")
-        FileManager.default.createFile(atPath: url.path, contents: nil)
-        fh = try? FileHandle(forWritingTo: url)
-    }
-
     /// Flushes and closes the audio file (pending encodes first).
     func finish() {
         encoder.sync {
             if #available(macOS 15, *) { file?.close() }
             file = nil
         }
+    }
+    #endif
+
+    init() {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Dropsight/Sessions", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        url = dir.appendingPathComponent("\(f.string(from: Date())).jsonl")
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        fh = try? FileHandle(forWritingTo: url)
     }
 
     deinit { try? fh?.close(); try? labels?.close() }

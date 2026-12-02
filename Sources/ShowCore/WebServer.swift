@@ -1,5 +1,7 @@
 import Foundation
-import Network
+#if canImport(Glibc)
+import Glibc
+#endif
 
 /// A tiny HTTP/1.1 server for the control page: the app does all the work, the page only shows the state and sends
 /// commands (GET /api/state, GET /api/layout, POST /api/cmd, and the page's own files from `Web/`).
@@ -8,41 +10,64 @@ import Network
 public final class WebServer {
     public static let port: UInt16 = 8765
     public typealias Handler = (_ method: String, _ path: String, _ body: Data, _ reply: @escaping (Int, String, Data) -> Void) -> Void
-    private let listener: NWListener
+    private let fd: Int32
     private let handler: Handler
     private let remote: Bool
     private let webDir: URL
     private let key: String
+    private let lock = NSLock()
+    private var closed = false
 
     /// `webDir`: the page's static files. `port`: 8765 for the app, another one for tests.
     public init(remote: Bool, key: String = "", webDir: URL, port: UInt16 = WebServer.port, handler: @escaping Handler) throws {
-        let params = NWParameters.tcp
-        params.allowLocalEndpointReuse = true
-        if !remote { params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!) }
-        listener = remote ? try NWListener(using: params, on: NWEndpoint.Port(rawValue: port)!) : try NWListener(using: params)
+        guard let fd = Sock.open(sockStream) else { throw SocketError("TCP") }
+        var ip = in_addr()
+        inet_pton(AF_INET, remote ? "0.0.0.0" : "127.0.0.1", &ip)
+        // the server this one replaces may still hold the port for a moment
+        var bound = Sock.bind(fd, Sock.address(ip, port))
+        for _ in 0..<20 where !bound { usleep(100_000); bound = Sock.bind(fd, Sock.address(ip, port)) }
+        guard bound, listen(fd, 32) == 0 else { let e = SocketError("Port \(port)"); sysClose(fd); throw e }
+        Sock.timeout(fd, 1)          // accept() wakes up every second to see if the server was released
+        self.fd = fd
         self.handler = handler
         self.remote = remote
         self.webDir = webDir
         self.key = key
-        listener.newConnectionHandler = { [weak self] c in
-            c.start(queue: .main)
-            self?.read(c, Data())
+        Thread.detachNewThread { [weak self] in
+            // no strong reference while waiting: releasing the server ends it at once
+            while self?.isClosed == false {
+                var peer = sockaddr_in(), len = socklen_t(MemoryLayout<sockaddr_in>.size)
+                let c = withUnsafeMutablePointer(to: &peer) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { accept(fd, $0, &len) } }
+                guard c >= 0 else { continue }
+                guard let s = self else { sysClose(c); break }
+                let loopback = UInt32(bigEndian: peer.sin_addr.s_addr) >> 24 == 127
+                DispatchQueue.global().async { s.serve(c, loopback: loopback) }
+            }
+            sysClose(fd)
         }
-        listener.start(queue: .main)
     }
 
-    deinit { listener.cancel() }
+    deinit {
+        lock.lock(); closed = true; lock.unlock()
+        shutdown(fd, Int32(SHUT_RDWR))      // wakes accept() at once on Linux; the 1 s timeout covers macOS
+    }
+    private var isClosed: Bool { lock.lock(); defer { lock.unlock() }; return closed }
 
-    private func read(_ c: NWConnection, _ buf: Data) {
-        c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
-            guard let self else { return }
-            var buf = buf
-            if let data { buf.append(data) }
-            guard buf.count < 1 << 20, error == nil else { c.cancel(); return }      // 1 MB: nothing legit is bigger
-            guard let end = buf.range(of: Data("\r\n\r\n".utf8)) else {
-                if done { c.cancel() } else { self.read(c, buf) }
-                return
-            }
+    /// One request per connection, read on a worker thread; the handler runs on the main queue.
+    private func serve(_ c: Int32, loopback: Bool) {
+        Sock.timeout(c, 5)
+        #if canImport(Darwin)
+        var one: Int32 = 1           // a page that leaves mid-reply must not kill the app
+        setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        #endif
+        var buf = Data(), chunk = [UInt8](repeating: 0, count: 65536)
+        func fail(_ status: Int) { if status > 0 { send(c, status, "text/plain", Data()) } else { sysClose(c) } }
+        while true {
+            let n = recv(c, &chunk, chunk.count, 0)
+            guard n > 0 else { return fail(0) }
+            buf.append(contentsOf: chunk[..<n])
+            guard buf.count < 1 << 20 else { return fail(0) }      // 1 MB: nothing legit is bigger
+            guard let end = buf.range(of: Data("\r\n\r\n".utf8)) else { continue }
             let head = String(decoding: buf[..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
             let parts = head.first?.split(separator: " ") ?? []
             var headers: [String: String] = [:]
@@ -52,18 +77,20 @@ public final class WebServer {
             }
             let length = max(0, headers["content-length"].flatMap { Int($0) } ?? 0)
             let body = buf[end.upperBound...]
-            guard body.count >= length else { if done { c.cancel() } else { self.read(c, buf) }; return }
-            guard parts.count >= 2 else { self.send(c, 400, "text/plain", Data()); return }
+            guard body.count >= length else { continue }
+            guard parts.count >= 2 else { return fail(400) }
             let target = parts[1].split(separator: "?", maxSplits: 1), path = String(target.first ?? "/")
             let query = target.count > 1 ? String(target[1]) : ""
             // Another web site open in a browser of this Mac can send requests here: commands need the page's own
             // header (a site can only add one after asking first, and nothing here says yes), and the Host must be this
             // Mac (a site's name pointed at 127.0.0.1, "DNS rebinding", could otherwise read the state).
-            guard self.hostAllowed(headers["host"] ?? ""), parts[0] != "POST" || headers["x-show"] == "1",
-                  !path.hasPrefix("/api/") || self.apiAllowed(query: query, loopback: Self.isLoopback(c.endpoint)) else {
-                self.send(c, 403, "text/plain", Data("Refusé".utf8)); return
+            guard hostAllowed(headers["host"] ?? ""), parts[0] != "POST" || headers["x-show"] == "1",
+                  !path.hasPrefix("/api/") || apiAllowed(query: query, loopback: loopback) else {
+                return send(c, 403, "text/plain", Data("Refusé".utf8))
             }
-            self.route(String(parts[0]), path, Data(body.prefix(length))) { status, type, data in self.send(c, status, type, data) }
+            let method = String(parts[0]), payload = Data(body.prefix(length))
+            DispatchQueue.main.async { self.route(method, path, payload) { status, type, data in self.send(c, status, type, data) } }
+            return
         }
     }
 
@@ -80,15 +107,6 @@ public final class WebServer {
     /// This Mac's own page needs no key; any other device needs the phone link's.
     public func apiAllowed(query: String, loopback: Bool) -> Bool {
         loopback || !key.isEmpty && query.split(separator: "&").contains { $0 == "k=\(key)" }
-    }
-
-    private static func isLoopback(_ e: NWEndpoint) -> Bool {
-        guard case let .hostPort(host, _) = e else { return false }
-        switch host {
-        case .ipv4(let a): return a.isLoopback
-        case .ipv6(let a): return a.isLoopback || a.asIPv4?.isLoopback == true
-        default: return false
-        }
     }
 
     private func route(_ method: String, _ path: String, _ body: Data, _ reply: @escaping (Int, String, Data) -> Void) {
@@ -109,9 +127,12 @@ public final class WebServer {
         reply(200, type, data)
     }
 
-    private func send(_ c: NWConnection, _ status: Int, _ type: String, _ data: Data) {
+    private func send(_ c: Int32, _ status: Int, _ type: String, _ data: Data) {
         let text = [200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found"][status] ?? "Error"
         let head = "HTTP/1.1 \(status) \(text)\r\nContent-Type: \(type)\r\nContent-Length: \(data.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
-        c.send(content: Data(head.utf8) + data, completion: .contentProcessed { _ in c.cancel() })
+        DispatchQueue.global().async {
+            Sock.sendAll(c, Data(head.utf8) + data)
+            sysClose(c)
+        }
     }
 }

@@ -6,6 +6,12 @@ import ShowCore
 extension ShowController {
     static let moments: [ShowCore.Section] = [.intro, .verse, .chorus, .buildup, .drop, .breakdown]
 
+    #if os(macOS)
+    static let sources = [["id": "", "name": "Tout le son du Mac"], ["id": "file", "name": "Un fichier audio"]]
+    #else
+    static let sources = [["id": "", "name": "Tout le son de la machine"]]
+    #endif
+
     func web(_ method: String, _ path: String, _ body: Data) -> (Int, Data) {
         switch (method, path) {
         case ("GET", "/api/state"): return (200, json(webState()))
@@ -60,8 +66,7 @@ extension ShowController {
             "manual": manualActive,
             "memories": memories.map { m -> Any in m.map { ["name": $0.name, "moment": $0.section?.rawValue ?? ""] } ?? NSNull() },
             "source": source, "heard": heardTrack,
-            "sources": [["id": "", "name": "Tout le son du Mac"], ["id": "file", "name": "Un fichier audio"]]
-                + apps.map { ["id": $0.id, "name": $0.playing ? "♪ \($0.name)" : $0.name] },
+            "sources": Self.sources + apps.map { ["id": $0.id, "name": $0.playing ? "♪ \($0.name)" : $0.name] },
             "track": track.map { $0.title } ?? "", "loading": loading ?? NSNull(),
         ]
     }

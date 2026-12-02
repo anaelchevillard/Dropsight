@@ -1,12 +1,24 @@
+import Foundation
+#if os(macOS)
 import AppKit
 import AudioToolbox
 import CoreAudio
+#endif
 
 struct ShowError: LocalizedError {
     let errorDescription: String?
     init(_ s: String) { errorDescription = tr(s) }
 }
 
+/// An app (with its helper processes) that talks to Core Audio.
+struct AudioApp: Identifiable, Hashable {
+    let id: String          // bundle id of the app the user sees
+    let name: String
+    let playing: Bool
+    let objects: [AudioObjectID]
+}
+
+#if os(macOS)
 private func check(_ s: OSStatus, _ what: String) throws {
     if s != noErr { throw ShowError(tr(what) + " (code \(s))") }
 }
@@ -28,14 +40,6 @@ extension AudioObjectID {
         guard AudioObjectGetPropertyData(self, &addr, 0, nil, &size, &v) == noErr else { return nil }
         return v?.takeRetainedValue() as String?
     }
-}
-
-/// An app (with its helper processes) that talks to Core Audio.
-struct AudioApp: Identifiable, Hashable {
-    let id: String          // bundle id of the app the user sees
-    let name: String
-    let playing: Bool
-    let objects: [AudioObjectID]
 }
 
 /// System or per-app audio capture with Core Audio process taps (macOS 14.2+).
@@ -147,3 +151,4 @@ final class AudioTap {
 
 /// Host time (mach) → seconds, same clock as CACurrentMediaTime().
 func hostSeconds(_ host: UInt64) -> Double { Double(AudioConvertHostTimeToNanos(host)) / 1e9 }
+#endif

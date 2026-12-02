@@ -1,6 +1,12 @@
+#if canImport(Accelerate)
 import Accelerate
+#endif
+#if canImport(AVFoundation)
 import AVFoundation
+#endif
+#if canImport(CoreML)
 import CoreML
+#endif
 import Foundation
 
 /// Neural beat / downbeat tracking with "Beat This!" (Foscarin, Schlüter & Widmer, ISMIR 2024, MIT licence),
@@ -10,6 +16,7 @@ public final class BeatThis {
     public static let sampleRate = 22050.0, fps = 50.0, frames = 1500
     static let hop = 441, nFFT = 1024, nMels = 128, bins = 513
 
+    #if canImport(CoreML)
     let model: MLModel
 
     /// nil when the model files are not found (the analyzer then runs on its own).
@@ -17,6 +24,10 @@ public final class BeatThis {
         guard let url = Self.modelURL(), let m = try? MLModel(contentsOf: url) else { return nil }
         model = m
     }
+    #else
+    // shortcut: no Core ML off Apple platforms, so no neural beats there yet; an ONNX Runtime port of the model is next.
+    public init?() { return nil }
+    #endif
 
     /// The app ships the model in Contents/Resources; dev builds, tests and ShowEval use the repo's Models folder.
     static func modelURL() -> URL? {
@@ -92,6 +103,9 @@ public final class BeatThis {
     /// Resamples mono audio (to 22.05 kHz by default).
     public static func resample(_ x: [Float], from sr: Double, to sampleRate: Double = sampleRate) -> [Float] {
         guard sr != sampleRate, !x.isEmpty else { return x }
+        #if !canImport(AVFoundation)
+        return PortableDSP.resample(x, from: sr, to: sampleRate)
+        #else
         guard let inF = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 1),
               let outF = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
               let conv = AVAudioConverter(from: inF, to: outF),
@@ -106,10 +120,12 @@ public final class BeatThis {
             fed = true; status.pointee = .haveData; return inB
         }
         return Array(UnsafeBufferPointer(start: outB.floatChannelData![0], count: Int(outB.frameLength)))
+        #endif
     }
 
     // MARK: - Model
 
+    #if canImport(CoreML)
     /// Logits for up to 1500 frames of log-mel (padded with silence on the left).
     func logits(_ spect: ArraySlice<Float>) -> (beat: [Float], down: [Float])? {
         let T = spect.count / Self.nMels, F = Self.frames
@@ -122,6 +138,9 @@ public final class BeatThis {
         func read(_ m: MLMultiArray) -> [Float] { (F - T..<F).map { m[$0].floatValue } }
         return (read(b), read(d))
     }
+    #else
+    func logits(_ spect: ArraySlice<Float>) -> (beat: [Float], down: [Float])? { nil }
+    #endif
 
     /// Beats and downbeats (seconds from the start of the audio) of a whole piece, in 30 s chunks overlapping by
     /// the 6-frame border the model was not trained on (as in the original inference code).

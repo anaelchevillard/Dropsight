@@ -1,4 +1,6 @@
+#if canImport(AVFoundation)
 import AVFoundation
+#endif
 import Foundation
 
 /// Whole-track pre-analysis: two passes (the 2nd starts with tempo, loudness and key already known),
@@ -85,6 +87,7 @@ public struct Timeline {
 }
 
 public enum AudioFile {
+    #if canImport(AVFoundation)
     /// Decodes any file AVFoundation reads into mono Float32.
     public static func mono(url: URL) throws -> (samples: [Float], sampleRate: Double) {
         let file = try AVAudioFile(forReading: url)
@@ -101,6 +104,21 @@ public enum AudioFile {
         }
         return (mono, fmt.sampleRate)
     }
+    #else
+    /// Decodes any file ffmpeg reads into mono Float32 at 44.1 kHz (ffmpeg must be installed).
+    public static func mono(url: URL) throws -> (samples: [Float], sampleRate: Double) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        p.arguments = ["ffmpeg", "-v", "error", "-i", url.path, "-f", "f32le", "-ac", "1", "-ar", "44100", "-"]
+        let out = Pipe()
+        p.standardOutput = out
+        try p.run()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else { throw NSError(domain: "AudioFile", code: Int(p.terminationStatus)) }
+        return (data.withUnsafeBytes { b in (0..<b.count / 4).map { b.loadUnaligned(fromByteOffset: $0 * 4, as: Float.self) } }, 44100)
+    }
+    #endif
 }
 
 /// Beat-tracking evaluation (MIREX-style F-measure with a ±70 ms window).

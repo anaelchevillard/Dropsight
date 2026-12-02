@@ -1,5 +1,9 @@
+#if canImport(Accelerate)
 import Accelerate
+#endif
+#if canImport(CoreML)
 import CoreML
+#endif
 import Foundation
 
 /// Music style recognition with Discogs-EffNet (Alonso-Jiménez, Serra & Bogdanov, ISMIR 2022, MTG-UPF, CC BY-NC-SA 4.0),
@@ -9,8 +13,9 @@ public final class StyleNet {
     public static let sampleRate = 16000.0
     static let frame = 512, hop = 256, bins = 257, nMels = 96, patch = 128, patchHop = 62
 
-    let model: MLModel
     public let labels: [String]
+    #if canImport(CoreML)
+    let model: MLModel
 
     public init?() {
         var c: [URL] = []
@@ -24,6 +29,10 @@ public final class StyleNet {
         model = m
         labels = l
     }
+    #else
+    // shortcut: no Core ML off Apple platforms, so the style comes from tempo and drums there; ONNX Runtime is next.
+    public init?() { return nil }
+    #endif
 
     // MARK: - Spectrogram (Essentia's TensorflowInputMusiCNN: max diff 6e-5 with the original)
 
@@ -81,6 +90,9 @@ public final class StyleNet {
     /// Mean style activations and mean embedding (1280 values: the network's fingerprint of the sound) over every
     /// 2 s patch of 16 kHz audio; nil if shorter than one patch.
     public func listen(samples x: [Float]) -> (styles: [Float], embedding: [Float])? {
+        #if !canImport(CoreML)
+        return nil
+        #else
         let spect = Self.logMel(x), n = spect.count / Self.nMels, P = Self.patch, M = Self.nMels
         guard n >= P, let a = try? MLMultiArray(shape: [1, NSNumber(value: P), NSNumber(value: M)], dataType: .float32) else { return nil }
         let p = a.dataPointer.bindMemory(to: Float.self, capacity: P * M)
@@ -96,6 +108,7 @@ public final class StyleNet {
         }
         guard count > 0 else { return nil }
         return (sum.map { $0 / Float(count) }, emb.map { $0 / Float(count) })
+        #endif
     }
 
     /// The app's style of the strongest Discogs style that maps to one (nil below 0.1), with the strongest one for the log.

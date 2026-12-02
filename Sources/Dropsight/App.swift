@@ -1,11 +1,15 @@
+#if os(macOS)
 import AppKit
 import ShowCore
 import SwiftUI
 
 @main
-struct WLEDShowApp: App {
+struct DropsightApp: App {
     @StateObject private var c = ShowController()
-    init() { NSApplication.shared.setActivationPolicy(.regular) }   // needed when launched via `swift run`
+    init() {
+        ShowController.migrateFromOldName()
+        NSApplication.shared.setActivationPolicy(.regular)        // needed when launched via `swift run`
+    }
 
     var body: some Scene {
         WindowGroup("Dropsight", id: "main") {
@@ -97,3 +101,4 @@ struct OnboardingView: View {
         }
     }
 }
+#endif

@@ -7,9 +7,9 @@ set -eu
 cd "$(dirname "$0")"
 ROOT="$(pwd)"
 NAME="Dropsight"
-DEV_CN="wLED Music Show Dev"   # old name kept: a new signing identity would make macOS ask for the audio permission again
-KC="$ROOT/.signing/dev.keychain-db"
-KC_PW="wledshow-dev"   # protects only this local throwaway keychain
+DEV_CN="Dropsight Dev"
+KC="$ROOT/.signing/dropsight.keychain-db"
+KC_PW="dropsight-dev"   # protects only this local throwaway keychain
 
 make_dev_identity() {
   mkdir -p .signing
@@ -19,22 +19,22 @@ make_dev_identity() {
     -keyout "$T/key.pem" -out "$T/cert.pem" 2>/dev/null
   LEGACY=""
   case "$(openssl version)" in OpenSSL\ [3-9]*) LEGACY="-legacy" ;; esac
-  openssl pkcs12 -export $LEGACY -inkey "$T/key.pem" -in "$T/cert.pem" -out "$T/id.p12" -passout pass:wledshow
+  openssl pkcs12 -export $LEGACY -inkey "$T/key.pem" -in "$T/cert.pem" -out "$T/id.p12" -passout pass:dropsight
   security create-keychain -p "$KC_PW" "$KC"
   security set-keychain-settings "$KC"          # no auto-lock
   security unlock-keychain -p "$KC_PW" "$KC"
-  security import "$T/id.p12" -k "$KC" -P wledshow -T /usr/bin/codesign >/dev/null
+  security import "$T/id.p12" -k "$KC" -P dropsight -T /usr/bin/codesign >/dev/null
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PW" "$KC" >/dev/null
   rm -rf "$T"
   echo "Identité de signature locale créée dans .signing/"
 }
 
-swift build -c release --product WLEDShow
+swift build -c release --product Dropsight
 # Assembled and signed in a temp dir: iCloud-synced folders add Finder xattrs that codesign rejects.
 TMP="$(mktemp -d)"
 APP="$TMP/$NAME.app"
 mkdir -p "$APP/Contents/MacOS"
-cp "$(swift build -c release --show-bin-path)/WLEDShow" "$APP/Contents/MacOS/"
+cp "$(swift build -c release --show-bin-path)/Dropsight" "$APP/Contents/MacOS/"
 cp Info.plist "$APP/Contents/"
 # Beat This! neural beat tracker (Core ML), loaded from Contents/Resources
 mkdir -p "$APP/Contents/Resources"
@@ -52,13 +52,13 @@ cp -R Resources/*.lproj "$APP/Contents/Resources/"   # Info.plist texts in the 5
 xattr -cr "$APP"
 
 if [ -n "${SIGN_IDENTITY:-}" ]; then
-  codesign --force --sign "$SIGN_IDENTITY" --entitlements WLEDShow.entitlements --options runtime --timestamp "$APP"
+  codesign --force --sign "$SIGN_IDENTITY" --entitlements Dropsight.entitlements --options runtime --timestamp "$APP"
 else
   [ -f "$KC" ] || make_dev_identity
   security unlock-keychain -p "$KC_PW" "$KC"
-  if ! codesign --force --keychain "$KC" --sign "$DEV_CN" --entitlements WLEDShow.entitlements --options runtime "$APP"; then
+  if ! codesign --force --keychain "$KC" --sign "$DEV_CN" --entitlements Dropsight.entitlements --options runtime "$APP"; then
     echo "⚠️  Signature locale impossible : signature ad-hoc (macOS redemandera l'autorisation audio après chaque build)." >&2
-    codesign --force --sign - --entitlements WLEDShow.entitlements "$APP"
+    codesign --force --sign - --entitlements Dropsight.entitlements "$APP"
   fi
 fi
 

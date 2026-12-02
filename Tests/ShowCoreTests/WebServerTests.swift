@@ -1,5 +1,10 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(Network)
 import Network
+#endif
 import ShowCore
 import XCTest
 
@@ -54,6 +59,7 @@ final class WebServerTests: XCTestCase {
         XCTAssertEqual(get("/api/cmd", method: "POST", headers: ["X-Show": "1"]).1, "POST /api/cmd")
         XCTAssertEqual(get("/..%2Findex.html").0, 404)
         XCTAssertEqual(get("/.hidden").0, 404)
+        #if canImport(Network)
         // a negative length used to crash the app (URLSession can't send one: raw bytes)
         let c = NWConnection(host: "127.0.0.1", port: 18767, using: .tcp)
         let done = expectation(description: "raw"); var reply = ""
@@ -66,5 +72,16 @@ final class WebServerTests: XCTestCase {
         wait(for: [done], timeout: 5)
         c.cancel()
         XCTAssertTrue(reply.hasPrefix("HTTP/1.1 200"), reply)
+        #endif
+    }
+
+    /// The outputs' socket: a name is resolved, the datagram arrives whole.
+    func testUDP() throws {
+        let rx = try UDPSocket(port: 18769)
+        let got = expectation(description: "udp")
+        rx.receive { d in if d == Data([1, 2, 3]) { got.fulfill() } }
+        try UDPSocket().send(Data([1, 2, 3]), to: "localhost", port: 18769)
+        wait(for: [got], timeout: 3)
+        rx.stop()
     }
 }

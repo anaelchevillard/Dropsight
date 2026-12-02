@@ -1,5 +1,7 @@
 import AbletonLink
+#if canImport(QuartzCore)
 import QuartzCore
+#endif
 import ShowCore
 
 /// Ableton Link session (rekordbox in Performance mode with LINK on, Serato, Ableton…): the exact tempo, beat and "1" of

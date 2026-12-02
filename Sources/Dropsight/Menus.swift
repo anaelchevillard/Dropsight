@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import ShowCore
 import SwiftUI
@@ -71,3 +72,4 @@ struct ShowCommands: Commands {
         }
     }
 }
+#endif

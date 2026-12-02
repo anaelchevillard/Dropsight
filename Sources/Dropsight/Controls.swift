@@ -1,9 +1,10 @@
+import Foundation
 import ShowCore
+#if os(macOS)
 import Carbon
 import CoreAudio
 import CoreMIDI
-import Foundation
-import Network
+#endif
 
 /// Live-desk actions, reachable from the UI, global hotkeys, MIDI pads and OSC.
 enum ShowAction: String, CaseIterable, Codable, Identifiable {
@@ -83,6 +84,7 @@ enum Ambiance: String, CaseIterable, Identifiable {
     }
 }
 
+#if os(macOS)
 // MARK: - MIDI
 
 /// Listens to every MIDI source: notes / CCs for pads, MIDI clock for tempo. Callbacks on main.
@@ -154,28 +156,18 @@ final class MIDIInput {
     deinit { stop() }
 }
 
+#endif
+
 // MARK: - OSC
 
 /// OSC over UDP (e.g. TouchOSC: /show/drop, /show/bpm 128). Callback on main.
 final class OSCServer {
-    private let listener: NWListener
-    private let onMessage: (String, [Float]) -> Void
+    private let socket: UDPSocket
 
     init(port: UInt16, onMessage: @escaping (String, [Float]) -> Void) throws {
-        guard let p = NWEndpoint.Port(rawValue: port) else { throw NWError.posix(.EINVAL) }
-        listener = try NWListener(using: .udp, on: p)
-        self.onMessage = onMessage
-        listener.newConnectionHandler = { [weak self] c in
-            c.start(queue: .main)
-            self?.receive(c)
-        }
-        listener.start(queue: .main)
-    }
-
-    private func receive(_ c: NWConnection) {
-        c.receiveMessage { [weak self] data, _, _, error in
-            if let data, let m = Self.parse(data) { self?.onMessage(m.0, m.1) }
-            if error == nil { self?.receive(c) }
+        socket = try UDPSocket(port: port)
+        socket.receive { data in
+            if let m = Self.parse(data) { DispatchQueue.main.async { onMessage(m.0, m.1) } }
         }
     }
 
@@ -207,11 +199,12 @@ final class OSCServer {
         return (addr, args)
     }
 
-    func stop() { listener.cancel() }
+    func stop() { socket.stop() }
 
     deinit { stop() }
 }
 
+#if os(macOS)
 // MARK: - Global hotkeys (⌃⌥ + letter, work even when the app is in the background)
 
 final class HotKeys {
@@ -251,3 +244,4 @@ final class HotKeys {
 
     deinit { stop() }
 }
+#endif

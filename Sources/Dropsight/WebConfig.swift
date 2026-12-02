@@ -1,5 +1,8 @@
-import AppKit
+import Foundation
 import ShowCore
+#if os(macOS)
+import AppKit
+#endif
 
 /// What the page's other tabs read and send: room, devices, analysis, settings. Read about once a second while one
 /// of those tabs is open (the live state is polled separately, fast).
@@ -117,12 +120,14 @@ extension ShowController {
             if let f = (c["fader"] as? String).flatMap(Fader.init(rawValue:)) { faderLearn = faderLearn == f ? nil : f }
         case "calibrate": Task { await calibrate() }
         case "resetDropBias": resetDropBias()
+        #if os(macOS)
         case "openLog": NSWorkspace.shared.activateFileViewerSelecting([Self.logURL])
         case "openSessions":
             let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("wLED Music Show/Sessions", isDirectory: true)
+                .appendingPathComponent("Dropsight/Sessions", isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             NSWorkspace.shared.open(dir)
+        #endif
         case "onboarding": showOnboarding = true
         case "libraryChoose": chooseLibrary()
         case "libraryScan": scanLibrary()

@@ -1,0 +1,7 @@
+# never in an image: local signing keys, builds, the Mac-only Core ML models
+.signing
+.build
+build
+.swiftpm
+.git
+Models

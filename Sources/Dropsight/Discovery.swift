@@ -1,5 +1,10 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(Network)
 import Network
+#endif
 
 struct WLEDInfo: Decodable {
     let name: String
@@ -43,6 +48,15 @@ struct FoundWLED: Identifiable, Hashable {
     let matrixWidth: Int
 }
 
+#if !canImport(Network)
+// shortcut: no mDNS search on Linux yet, WLEDs are added by address; `avahi-browse _wled._tcp` would list them.
+@MainActor
+final class WLEDDiscovery: ObservableObject {
+    private(set) var found: [FoundWLED] = []
+    let searching = false
+    func start() {}
+}
+#else
 /// Finds WLED controllers on the local network (mDNS / Bonjour `_wled._tcp`).
 @MainActor
 final class WLEDDiscovery: ObservableObject {
@@ -89,3 +103,4 @@ final class WLEDDiscovery: ObservableObject {
         found.sort { $0.name < $1.name }
     }
 }
+#endif

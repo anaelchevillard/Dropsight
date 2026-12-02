@@ -11,7 +11,7 @@ Thanks for helping! Bug reports, light scenes, translations and analysis improve
 ## How the code is organised
 
 - **`Sources/ShowCore`** holds everything that can be tested without a Mac UI: the music analysis, the light engine, the outputs and the web server. New logic goes here, with a test in `Tests/ShowCoreTests`.
-- **`Sources/WLEDShow`** is the macOS app: audio capture, the pipeline between capture and outputs, MIDI / OSC / hotkeys, menus, and the API the page calls.
+- **`Sources/Dropsight`** is the app: audio capture, the pipeline between capture and outputs, MIDI / OSC / hotkeys, menus, and the API the page calls. The same code builds the Linux server: Mac-only parts sit in `#if os(macOS)`, and `Platform.swift` stands in for what Linux lacks. Check a change there still builds on Linux (`docker build .`).
 - **`Web`** is the control page. It holds no logic: it shows the state the app sends and sends commands back. Every decision stays in the app, so a phone shows exactly what the Mac shows.
 
 ## Conventions

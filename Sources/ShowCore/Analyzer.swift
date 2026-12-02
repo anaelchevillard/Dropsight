@@ -1,4 +1,6 @@
+#if canImport(Accelerate)
 import Accelerate
+#endif
 import Foundation
 
 public enum Section: String, CaseIterable, Codable, Sendable {

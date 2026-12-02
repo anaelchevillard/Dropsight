@@ -1,4 +1,6 @@
+#if canImport(Accelerate)
 import Accelerate
+#endif
 import Foundation
 
 /// Audio fingerprint: one hash per frame, made of the strongest frequency in each of 5 bands (86 Hz – 2.8 kHz).

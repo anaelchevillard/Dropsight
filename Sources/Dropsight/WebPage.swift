@@ -1,3 +1,4 @@
+#if os(macOS)
 import ShowCore
 import SwiftUI
 import WebKit
@@ -33,3 +34,4 @@ struct WebPage: NSViewRepresentable {
         current?.evaluateJavaScript("location.hash = '#\(tab)'")
     }
 }
+#endif

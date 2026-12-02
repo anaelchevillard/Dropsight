@@ -39,6 +39,28 @@ It is made for DJs and house parties: it follows a set played in rekordbox, Sera
 
 Tests: `swift test`. Analysis on annotated tracks (Harmonix Set, GTZAN…): `swift run -c release ShowEval <folder>`, with a `<name>.beats` file next to each audio file.
 
+## Linux server
+
+The same show without the Mac window: the server listens to the machine's sound and you drive it from a browser (phone, tablet, laptop) on port 8765. It needs about 10 % of one core and 30 MB of memory, so a Raspberry Pi 4 or 5 next to the LEDs is enough.
+
+```bash
+swift build -c release --product Dropsight --static-swift-stdlib
+sudo install .build/release/Dropsight /usr/local/bin/dropsight
+sudo mkdir -p /usr/local/share/dropsight && sudo cp -R Web /usr/local/share/dropsight/
+dropsight --library ~/Music
+```
+
+Or with Docker, the sound coming from a sound card's input:
+
+```bash
+docker build -t dropsight .
+docker run --network host --device /dev/snd -v dropsight:/root/.config -e DROPSIGHT_CAPTURE="arecord -q -t raw -f FLOAT_LE -r 48000 -c 1" dropsight
+```
+
+- **Sound**: by default what the machine plays (`parec`, PulseAudio or PipeWire), otherwise its default input (`arecord`). `DROPSIGHT_CAPTURE` sets any command that writes raw 48 kHz mono float32, e.g. a USB sound card plugged into the mixer's booth output: `DROPSIGHT_CAPTURE="arecord -q -D hw:1 -t raw -f FLOAT_LE -r 48000 -c 1" dropsight`.
+- At launch it prints the page's addresses, with the key other devices need. Settings are kept in `~/.config/dropsight.plist`; `ffmpeg` reads the library's files.
+- Not on Linux yet: the neural beat tracking and style recognition (Core ML; an ONNX version comes next), finding WLEDs by themselves (add them by IP address), MIDI, global hotkeys, the track playing in Spotify or Music, playing an audio file, latency calibration. Ableton Link and OSC are there.
+
 ## Privacy
 
 Everything runs on your Mac. Nothing is sent anywhere, except, if you turn it on, the title and artist of the track playing to Deezer to find its genre. The control page only answers this Mac unless you open it to your local network.
@@ -48,7 +70,7 @@ Everything runs on your Mac. Nothing is sent anywhere, except, if you turn it on
 | Folder | What's inside |
 |---|---|
 | `Sources/ShowCore` | Analysis, light engine, outputs (DDP, Art-Net, sACN), web server. No UI; this is what the tests cover. |
-| `Sources/WLEDShow` | The macOS app: audio capture, pipeline, controls (MIDI, OSC, hotkeys), menus, the page's API. |
+| `Sources/Dropsight` | The macOS app and the Linux server: audio capture, pipeline, controls (MIDI, OSC, hotkeys), menus, the page's API. |
 | `Sources/ShowEval` | Command-line tool to score the analysis on real tracks. |
 | `Web` | The control page (plain HTML, CSS and JS) and its translations. |
 | `Models` | Core ML models (Beat This!, Discogs-EffNet) and their licences. |

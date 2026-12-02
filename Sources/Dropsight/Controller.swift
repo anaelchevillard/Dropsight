@@ -1,9 +1,12 @@
+import Foundation
+import ShowCore
+#if os(macOS)
 import AVFoundation
 import AppKit
 import QuartzCore
 import ServiceManagement
-import ShowCore
 import SwiftUI
+#endif
 
 @MainActor
 final class ShowController: ObservableObject {
@@ -41,7 +44,11 @@ final class ShowController: ObservableObject {
     @AppStorage("hotkeysEnabled") var hotkeysEnabled = true { didSet { setupControls() } }
     @AppStorage("midiEnabled") var midiEnabled = true { didSet { setupControls() } }
     @AppStorage("abletonLink") var abletonLink = true { didSet { setupControls() } }
-    @AppStorage("webRemote") var webRemote = false { didSet { startWeb() } }   // control page open to the network
+    #if os(macOS)
+    @AppStorage("webRemote") var webRemote = false { didSet { startWeb() } }
+    #else
+    @AppStorage("webRemote") var webRemote = true { didSet { startWeb() } }   // a server is driven from other devices
+    #endif   // control page open to the network
     @AppStorage("webKey") var webKey = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12).lowercased())
     private var webServer: WebServer?
     private var link: LinkClock?
@@ -70,12 +77,16 @@ final class ShowController: ObservableObject {
         .appendingPathComponent("Logs/Dropsight.log")
 
     static func log(_ line: String) {
+        #if !os(macOS)
+        print(line)          // the server's log is its output (journalctl, docker logs)
+        #else
         let text = "\(ISO8601DateFormatter().string(from: Date())) \(line)\n"
         if let h = try? FileHandle(forWritingTo: logURL) {
             h.seekToEndOfFile(); h.write(Data(text.utf8)); try? h.close()
         } else {
             try? Data(text.utf8).write(to: logURL)
         }
+        #endif
     }
     @Published var music = MusicState()
     @Published var colors: [RGB] = []
@@ -108,16 +119,22 @@ final class ShowController: ObservableObject {
     @Published var faderLearn: Fader?
     @Published var showOnboarding = false
     @Published var calibrating = false
+    #if os(macOS)
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
+    #else
+    let launchAtLogin = false        // the server starts with systemd instead
+    #endif
 
     /// Same zone layout as the engine, for previews and the 3D room (positions, ranges). Rebuilt only when zones change.
     private(set) var layout = ShowEngine(zones: [])
 
     lazy var pipeline = ShowPipeline { [weak self] s in self?.receive(s) }
+    #if os(macOS)
     private var midi: MIDIInput?
+    private var hotkeys: HotKeys?
+    #endif
     private var monitor: Task<Void, Never>?
     private var osc: OSCServer?
-    private var hotkeys: HotKeys?
     private var warnedSilence = false
 
     init() {
@@ -145,6 +162,7 @@ final class ShowController: ObservableObject {
         }
         layout = ShowEngine(zones: zones)          // property observers don't run in init
         apply()
+        webKey = webKey            // keep the key drawn at first launch: the phone link must not change at every launch
         setupControls()
         startWeb()
         scanLibrary()
@@ -187,6 +205,10 @@ final class ShowController: ObservableObject {
 
     func refreshApps() { apps = AudioTap.apps() }
 
+    #if !os(macOS)
+    func chooseFile() { status = tr("Lecture de fichier pas encore disponible sur le serveur") }
+    func loadDemo() { chooseFile() }
+    #else
     func chooseFile() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
@@ -231,6 +253,7 @@ final class ShowController: ObservableObject {
             loading = nil
         }
     }
+    #endif
 
     // MARK: - Run
 
@@ -517,10 +540,14 @@ final class ShowController: ObservableObject {
         let wasSource = source, wasRunning = running
         if running { stop() }
         do {
+            #if !os(macOS)
+            throw ShowError("Calibration par le micro : seulement sur Mac")
+            #else
             try pipeline.startLive(appID: nil, dropBias: Float(dropBias), record: false)   // needs the global tap
             let ms = try await LatencyCalibrator().run(pipeline: pipeline, wledHost: zones.first { $0.kind == .wled && !$0.host.isEmpty }?.host)
             latencyMs = (ms * 1000).rounded()
             status = tr("Calibration : avance réglée à %@ ms", Int(latencyMs))
+            #endif
         } catch {
             status = error.localizedDescription
         }
@@ -532,10 +559,13 @@ final class ShowController: ObservableObject {
     // MARK: - MIDI / OSC / hotkeys
 
     func setupControls() {
+        #if os(macOS)
         midi?.stop(); midi = nil
-        osc?.stop(); osc = nil
         hotkeys?.stop(); hotkeys = nil
+        #endif
+        osc?.stop(); osc = nil
         if abletonLink != (link != nil) { link = abletonLink ? LinkClock() : nil; pipeline.setLink(link) }
+        #if os(macOS)
         if midiEnabled {
             midi = MIDIInput(onNote: { [weak self] n in self?.midiNote(n) },
                              onClockBeat: { [weak self] host, bpm in
@@ -543,12 +573,13 @@ final class ShowController: ObservableObject {
                              })
             midi?.onCC = { [weak self] cc, v in self?.midiCC(cc, v) ?? false }
         }
+        if hotkeysEnabled { hotkeys = HotKeys { [weak self] a in self?.perform(a) } }
+        #endif
         if oscEnabled, let port = UInt16(exactly: oscPort) {
             do { osc = try OSCServer(port: port) { [weak self] addr, args in self?.oscMessage(addr, args) } } catch {
                 status = tr("OSC : port %@ indisponible", oscPort)
             }
         }
-        if hotkeysEnabled { hotkeys = HotKeys { [weak self] a in self?.perform(a) } }
     }
 
     func fader(_ f: Fader) -> Binding<Double> {
@@ -610,6 +641,14 @@ final class ShowController: ObservableObject {
     /// Static files of the page: in the app's Resources, or `Web/` of the repo when run with `swift run`.
     nonisolated static let webDir: URL = {
         if let r = Bundle.main.resourceURL?.appendingPathComponent("Web"), FileManager.default.fileExists(atPath: r.path) { return r }
+        #if !os(macOS)
+        // the server: DROPSIGHT_WEB, or installed next to the binary or in ../share/dropsight
+        let exe = (Bundle.main.executableURL ?? URL(fileURLWithPath: "/proc/self/exe")).resolvingSymlinksInPath().deletingLastPathComponent()
+        let found = [ProcessInfo.processInfo.environment["DROPSIGHT_WEB"].map { URL(fileURLWithPath: $0) },
+                     exe.appendingPathComponent("Web"), exe.appendingPathComponent("../share/dropsight/Web").standardizedFileURL]
+            .compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent("index.html").path) }
+        if let found { return found }
+        #endif
         return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Web")
     }()
@@ -631,15 +670,32 @@ final class ShowController: ObservableObject {
     }
 
     func setLaunchAtLogin(_ on: Bool) {
+        #if os(macOS)
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
             status = tr("Lancement à l'ouverture : %@", error.localizedDescription)
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
+        #endif
     }
 
     // MARK: - Persistence
+
+    #if os(macOS)
+    /// The app was "wLED Music Show" (com.wledmusicshow.app) until 2.0: its settings and its data folder (analysed
+    /// library, recorded sessions) come along once, at the first launch under the new name.
+    nonisolated static func migrateFromOldName() {
+        let d = UserDefaults.standard
+        if d.object(forKey: "migratedFromOldName") == nil {
+            for (k, v) in d.persistentDomain(forName: "com.wledmusicshow.app") ?? [:] where d.object(forKey: k) == nil { d.set(v, forKey: k) }
+            d.set(true, forKey: "migratedFromOldName")
+        }
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let old = support.appendingPathComponent("wLED Music Show"), new = support.appendingPathComponent("Dropsight")
+        if !FileManager.default.fileExists(atPath: new.path) { try? FileManager.default.moveItem(at: old, to: new) }
+    }
+    #endif
 
     private func saveZones() { save(zones, "zones") }
 

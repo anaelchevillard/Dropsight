@@ -1,17 +1,21 @@
+import Foundation
+import ShowCore
+#if os(macOS)
 import AppKit
 import AVFoundation
 import CryptoKit
-import ShowCore
+#endif
 
 /// DJ library: every track of a folder analysed once (sections, drops, fingerprint), kept in a cache, so the show
 /// knows the drop in advance when it hears one of them, whatever plays it (rekordbox, Serato, a USB stick on CDJs).
 @MainActor
 extension ShowController {
     nonisolated static let libraryCache = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("wLED Music Show/Library", isDirectory: true)
+        .appendingPathComponent("Dropsight/Library", isDirectory: true)
     nonisolated static let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "caf", "mp4"]
 
     func chooseLibrary() {
+        #if os(macOS)
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false
         panel.message = tr("Choisis le dossier racine de tes morceaux")
@@ -20,6 +24,7 @@ extension ShowController {
             guard r == .OK, let url = panel.url else { return }
             Task { @MainActor in self?.libraryFolder = url.path; self?.scanLibrary() }
         }
+        #endif      // the server takes its folder from --library
     }
 
     /// Reads the cache and analyses new or changed files, one at a time in the background.
@@ -74,7 +79,13 @@ extension ShowController {
     nonisolated static func libraryTrack(_ url: URL, nets: (BeatThis?, StyleNet?)) -> (LibraryTrack, Bool, String)? {
         let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         let stamp = v?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        #if canImport(CryptoKit)
         func md5(_ s: String) -> String { Insecure.MD5.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
+        #else
+        func md5(_ s: String) -> String {      // any stable name does: the server's cache is its own (FNV-1a, 64 bits)
+            String(s.utf8.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 }, radix: 16)
+        }
+        #endif
         let key = md5("\(url.lastPathComponent)|\(v?.fileSize ?? 0)|\(stamp)")
         let cache = libraryCache.appendingPathComponent(key + ".json")
         let old = libraryCache.appendingPathComponent(md5(url.path) + ".json")   // before: named after the path
@@ -83,8 +94,10 @@ extension ShowController {
             t.path = url.path
             return (t, false, key)
         }
-        guard let f = try? AVAudioFile(forReading: url), Double(f.length) / f.fileFormat.sampleRate <= maxTrackSeconds,
-              let a = try? AudioFile.mono(url: url), !a.samples.isEmpty else { return nil }
+        #if os(macOS)
+        guard let f = try? AVAudioFile(forReading: url), Double(f.length) / f.fileFormat.sampleRate <= maxTrackSeconds else { return nil }
+        #endif
+        guard let a = try? AudioFile.mono(url: url), !a.samples.isEmpty, Double(a.samples.count) / a.sampleRate <= maxTrackSeconds else { return nil }
         let t = LibraryTrack(path: url.path, name: url.deletingPathExtension().lastPathComponent, stamp: stamp,
                              samples: a.samples, sampleRate: a.sampleRate, nets: nets)
         try? JSONEncoder().encode(t).write(to: cache)
