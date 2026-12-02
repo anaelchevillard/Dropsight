@@ -167,36 +167,8 @@ final class OSCServer {
     init(port: UInt16, onMessage: @escaping (String, [Float]) -> Void) throws {
         socket = try UDPSocket(port: port)
         socket.receive { data in
-            if let m = Self.parse(data) { DispatchQueue.main.async { onMessage(m.0, m.1) } }
+            if let m = OSC.parse(data) { DispatchQueue.main.async { onMessage(m.address, m.args) } }
         }
-    }
-
-    static func parse(_ data: Data) -> (String, [Float])? {
-        let b = [UInt8](data)
-        func string(_ i: inout Int) -> String? {
-            guard i < b.count, let end = b[i...].firstIndex(of: 0) else { return nil }
-            let s = String(decoding: b[i..<end], as: UTF8.self)
-            i = (end + 4) & ~3
-            return s
-        }
-        var i = 0
-        guard let addr = string(&i), addr.hasPrefix("/") else { return nil }
-        guard let tags = string(&i), tags.hasPrefix(",") else { return (addr, []) }
-        var args: [Float] = []
-        for tag in tags.dropFirst() {
-            switch tag {
-            case "i", "f":
-                guard i + 4 <= b.count else { return nil }
-                let raw = UInt32(b[i]) << 24 | UInt32(b[i + 1]) << 16 | UInt32(b[i + 2]) << 8 | UInt32(b[i + 3])
-                args.append(tag == "i" ? Float(Int32(bitPattern: raw)) : Float(bitPattern: raw))
-                i += 4
-            case "s": _ = string(&i)
-            case "T": args.append(1)
-            case "F": args.append(0)
-            default: return (addr, args)
-            }
-        }
-        return (addr, args)
     }
 
     func stop() { socket.stop() }

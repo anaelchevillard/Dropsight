@@ -2,7 +2,7 @@
 
 *[Version française](README.fr.md)*
 
-A macOS app that listens to the music playing on your Mac, understands it (tempo, bars, build-ups, drops, track changes, style) and turns your room into a club light show on [WLED](https://kno.wled.ge) LED controllers and DMX fixtures.
+Dropsight listens to the music playing, understands it (tempo, bars, build-ups, drops, track changes, style) and turns your room into a club light show on [WLED](https://kno.wled.ge) LED controllers and DMX fixtures. It is a macOS app, and a server for Linux, a Raspberry Pi or Windows that you drive from a browser.
 
 It is made for DJs and house parties: it follows a set played in rekordbox, Serato or anything else, sees the drop coming, and lights it.
 
@@ -17,17 +17,29 @@ It is made for DJs and house parties: it follows a set played in rekordbox, Sera
 - **Lights like a light operator**: about 45 scenes, one per moment of the track, dancing in the dark (most of the room stays black, full power kept for the big moments), colour harmonies (mono, close or contrasting duos and trios), a strobe for the end of build-ups and the drops, a rare mega drop.
 - **Your room, your way**: place each LED strip anywhere in the room (top view and 3D), several WLEDs, several strips per data cable, RGBW, Art-Net and sACN for DMX fixtures (colour, dimmer, strobe, pan/tilt, fog).
 - **Hands on when you want**: force a moment, a scene, colours or a harmony; flash, strobe, blackout, drop and mega drop buttons; 8 memories; MIDI pads and knobs (learn mode), MIDI clock, OSC, global hotkeys, the macOS menu bar.
-- **Control page**: the window is a web page the app serves; with "open to the local network" a phone or tablet on the Wi-Fi can drive the show (with a key carried by the link).
+- **Control page**: the window is a web page the app serves, its tabs in the title bar; with "open to the local network" a phone or tablet on the Wi-Fi can drive the show (with a key carried by the link).
 - **Safe for eyes**: at most 3 flashes per second (WCAG 2.3.1, ITU-R BT.1702) except in the "Festival" profile (6, with a warning); no saturated red flashes; forced rest after too much strobe.
 - **5 languages**: English, French, Spanish, German, Italian.
 
-## Requirements
+## Where it runs
+
+| | Mac app | Server (Linux, Raspberry Pi, Windows with WSL) |
+|---|---|---|
+| Show, scenes, room, WLED / Art-Net / sACN, control page | ✓ | ✓ (page in a browser) |
+| Sound | the whole Mac or one app, an audio file | what the machine plays, or a sound card's input |
+| Beat This! tempo and style network | ✓ | not yet (Core ML; an ONNX version comes next) |
+| DJ library, Ableton Link, OSC | ✓ | ✓ |
+| MIDI, global hotkeys, the track playing in Spotify or Music, WLED discovery, latency calibration | ✓ | — (add WLEDs by IP address) |
+
+## Mac app
+
+### Requirements
 
 - macOS 14.2 or later
 - Xcode 26 or later to build (the icon is an Icon Composer file)
 - WLED controllers on the same network, and/or an Art-Net / sACN node for DMX
 
-## Build and run
+### Build and run
 
 ```bash
 ./build-app.sh && open build/Dropsight.app
@@ -37,9 +49,9 @@ It is made for DJs and house parties: it follows a set played in rekordbox, Sera
 - The script signs the app with a stable local certificate kept in `.signing/` (ignored by git), so macOS keeps its permissions from one build to the next.
 - To distribute it: `SIGN_IDENTITY="Developer ID Application: …" NOTARY_PROFILE=… ./build-app.sh` signs with a Developer ID and notarises.
 
-Tests: `swift test`. Analysis on annotated tracks (Harmonix Set, GTZAN…): `swift run -c release ShowEval <folder>`, with a `<name>.beats` file next to each audio file.
+Tests: `swift test` (and `docker build .` to check the Linux server still builds). Analysis on annotated tracks (Harmonix Set, GTZAN…): `swift run -c release ShowEval <folder>`, with a `<name>.beats` file next to each audio file.
 
-## Linux server
+## Server (Linux, Raspberry Pi, Windows)
 
 The same show without the Mac window: the server listens to the machine's sound and you drive it from a browser (phone, tablet, laptop) on port 8765. It needs about 10 % of one core and 30 MB of memory, so a Raspberry Pi 4 or 5 next to the LEDs is enough.
 
@@ -59,11 +71,19 @@ docker run --network host --device /dev/snd -v dropsight:/root/.config -e DROPSI
 
 - **Sound**: by default what the machine plays (`parec`, PulseAudio or PipeWire), otherwise its default input (`arecord`). `DROPSIGHT_CAPTURE` sets any command that writes raw 48 kHz mono float32, e.g. a USB sound card plugged into the mixer's booth output: `DROPSIGHT_CAPTURE="arecord -q -D hw:1 -t raw -f FLOAT_LE -r 48000 -c 1" dropsight`.
 - At launch it prints the page's addresses, with the key other devices need. Settings are kept in `~/.config/dropsight.plist`; `ffmpeg` reads the library's files.
-- Not on Linux yet: the neural beat tracking and style recognition (Core ML; an ONNX version comes next), finding WLEDs by themselves (add them by IP address), MIDI, global hotkeys, the track playing in Spotify or Music, playing an audio file, latency calibration. Ableton Link and OSC are there.
+
+### On Windows (WSL)
+
+The Linux server also runs on Windows 11 in WSL, driven from the browser at http://localhost:8765:
+
+1. In PowerShell: `wsl --install -d Ubuntu`. For phones and Art-Net broadcasts to reach it, put `[wsl2]` and `networkingMode=mirrored` in `%UserProfile%\.wslconfig`, then `wsl --shutdown`.
+2. In Ubuntu: install Swift (swift.org/install/linux), `sudo apt install pulseaudio-utils ffmpeg`, then build and install as above.
+3. **Sound**: in WSL, Dropsight listens to Windows' default *recording* device. To light what Windows plays, set "Stereo Mix" (Sound settings → Recording, show disabled devices) or a virtual cable such as VB-Cable as the default recording device; or plug the mixer into the line input.
+4. `dropsight --library /mnt/c/Users/<you>/Music`
 
 ## Privacy
 
-Everything runs on your Mac. Nothing is sent anywhere, except, if you turn it on, the title and artist of the track playing to Deezer to find its genre. The control page only answers this Mac unless you open it to your local network.
+Everything runs on your machine. Nothing is sent anywhere, except, if you turn it on, the title and artist of the track playing to Deezer to find its genre. The control page only answers this machine unless you open it to your local network.
 
 ## Project layout
 

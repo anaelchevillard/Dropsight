@@ -18,7 +18,9 @@ final class AudioTap {
         if let c = ProcessInfo.processInfo.environment["DROPSIGHT_CAPTURE"], !c.isEmpty { return c }
         let path = (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin").split(separator: ":")
         if path.contains(where: { FileManager.default.isExecutableFile(atPath: "\($0)/parec") }) {
-            return "parec --raw --format=float32le --rate=48000 --channels=1 --latency-msec=20 -d @DEFAULT_MONITOR@"
+            // in WSL on Windows the machine's sound is Windows' own: its default recording device (Stereo Mix, a virtual cable)
+            let device = FileManager.default.fileExists(atPath: "/mnt/wslg/PulseServer") ? "RDPSource" : "@DEFAULT_MONITOR@"
+            return "parec --raw --format=float32le --rate=48000 --channels=1 --latency-msec=20 -d \(device)"
         }
         return "arecord -q -t raw -f FLOAT_LE -r 48000 -c 1"
     }

@@ -491,20 +491,6 @@ final class ShowController: ObservableObject {
         }
     }
 
-    /// Scene pad / number key: the scene of the current moment, or back to auto when it is already the one held.
-    func toggleScene(_ i: Int) {
-        guard ShowEngine.sceneNames(manualSection ?? music.section).indices.contains(i) else { return }
-        manualScene = manualScene == i ? nil : i
-    }
-
-    /// ← / →: the scene before or after the one playing.
-    func stepScene(_ d: Int) {
-        let section = manualSection ?? music.section, n = ShowEngine.sceneNames(section).count
-        guard n > 0 else { return }
-        let cur = manualScene ?? ShowEngine.sceneIndex(section, playing: playingScene) ?? (d > 0 ? -1 : 0)
-        manualScene = ((cur + d) % n + n) % n
-    }
-
     /// Held pads and keys: on while pressed (blackout, strobe, freeze).
     func hold(_ a: ShowAction, _ on: Bool) { if isOn(a) != on { perform(a) } }
 

@@ -185,6 +185,15 @@ function draw(cv, hex) {
 // Controls
 $("run").addEventListener("click", () => cmd({ a: "run" }));
 $("resetAll").addEventListener("click", () => act("reset"));
+// In the Mac app's window the top bar is the title bar: the app moves the window from its empty spots, so it needs
+// to know where the links and buttons are.
+const macWindow = window.webkit?.messageHandlers?.window;
+if (macWindow) {
+  const report = () => macWindow.postMessage([$("top").offsetHeight, ...[...$("top").querySelectorAll("a, button, input, select, label")]
+    .flatMap(e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })]);
+  const watch = new ResizeObserver(report);
+  [$("top"), ...$("top").querySelectorAll("a, button")].forEach(e => watch.observe(e));
+}
 $("auto").addEventListener("click", () => act("auto"));
 $("quantize").addEventListener("change", (e) => set("quantize", e.target.checked));
 $("source").addEventListener("change", (e) => set("source", e.target.value));

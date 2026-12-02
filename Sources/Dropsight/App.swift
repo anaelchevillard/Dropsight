@@ -13,8 +13,9 @@ struct DropsightApp: App {
 
     var body: some Scene {
         WindowGroup("Dropsight", id: "main") {
-            MainView().environmentObject(c).frame(minWidth: 960, minHeight: 640)
+            MainView().environmentObject(c).frame(minWidth: 960, minHeight: 640).ignoresSafeArea()
         }
+        .windowStyle(.hiddenTitleBar)
         MenuBarExtra {
             MenuBarContent().environmentObject(c)
         } label: {

@@ -253,6 +253,7 @@ final class ShowCoreTests: XCTestCase {
         osc += withUnsafeBytes(of: Float(128).bitPattern.bigEndian) { Data($0) }
         XCTAssertEqual(OSC.parse(osc)?.address, "/show/bpm")
         XCTAssertEqual(OSC.parse(osc)?.args, [128])
+        XCTAssertEqual(OSC.parse(Data("/a\0\0,ss\0x\0\0".utf8))?.args, [])      // cut short after a string: no crash
         XCTAssertEqual(DDP.packets([1, 2, 3, 4], sequence: 1, rgbw: true, pixelOffset: 10)[0][7], 40)
     }
 

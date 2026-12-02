@@ -54,7 +54,7 @@
     </div>
   </div>
 
-  <details id="more">
+  <details>
     <summary><span data-t>Prendre la main</span> <span id="manualTag"></span></summary>
 
     <div class="row"><h2 data-t>Moment</h2><div class="chips" id="moments"></div></div>
@@ -103,8 +103,8 @@
       <canvas id="plan"></canvas>
       <canvas id="view3d"></canvas>
     </div>
-    <aside id="placeBox">
-      <p class="hint" id="placeHint" data-t>Vue de dessus : clique une bande pour la choisir, glisse-la ou tire ses extrémités (● début, ■ fin). La vue 3D tourne à la souris.</p>
+    <aside>
+      <p class="hint" data-t>Vue de dessus : clique une bande pour la choisir, glisse-la ou tire ses extrémités (● début, ■ fin). La vue 3D tourne à la souris.</p>
       <div id="placeEdit" hidden>
         <h3 id="placeName"></h3>
         <label class="field"><span data-t>Hauteur du début</span><input type="range" id="zStart" min="0" max="1" step="0.01"><output id="zStartV"></output></label>
@@ -135,7 +135,7 @@
       <div id="setups" class="list"></div>
       <div class="chips"><input id="setupName" data-t-ph placeholder="Nom (ex. Salon)"><button id="saveSetup" data-t>Enregistrer</button></div>
     </div>
-    <aside class="col" id="zoneBox">
+    <aside class="col">
       <p class="hint" id="zoneHint" data-t>Choisis une zone pour la régler. Elle s'allume en rouge sur les vraies LEDs.</p>
       <div id="zoneEdit" hidden>
         <label class="field"><span data-t>Nom</span><input id="zName"></label>

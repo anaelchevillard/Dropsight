@@ -99,14 +99,14 @@ public enum OSC {
     public static func parse(_ data: Data) -> (address: String, args: [Float])? {
         let b = [UInt8](data)
         func string(at i: inout Int) -> String? {
-            guard let end = b[i...].firstIndex(of: 0) else { return nil }
+            guard i < b.count, let end = b[i...].firstIndex(of: 0) else { return nil }
             let s = String(decoding: b[i..<end], as: UTF8.self)
             i = (end + 4) & ~3
             return s
         }
         var i = 0
         guard let addr = string(at: &i), addr.hasPrefix("/") else { return nil }
-        guard i < b.count, let tags = string(at: &i), tags.hasPrefix(",") else { return (addr, []) }
+        guard let tags = string(at: &i), tags.hasPrefix(",") else { return (addr, []) }
         var args: [Float] = []
         for tag in tags.dropFirst() {
             switch tag {
@@ -115,8 +115,7 @@ public enum OSC {
                 let raw = UInt32(b[i]) << 24 | UInt32(b[i + 1]) << 16 | UInt32(b[i + 2]) << 8 | UInt32(b[i + 3])
                 args.append(tag == "i" ? Float(Int32(bitPattern: raw)) : Float(bitPattern: raw))
                 i += 4
-            case "s":
-                _ = string(at: &i)
+            case "s": _ = string(at: &i)
             case "T": args.append(1)
             case "F": args.append(0)
             default: return (addr, args)
