@@ -95,6 +95,11 @@ extension MusicAnalyzer {
     /// Per-frame: instant drop detection, the "stop" before the drop, drop countdown.
     func fastSectionChecks(t: Double) {
         let s = state.section
+        // Kick rush: more than ~1.6 kicks per beat over the last 2 s; lets go under 1.2 (no flicker on the edge)
+        if state.bpm > 0 {
+            let perBeat = Double(kickTimes.reduce(0) { $0 + (t - $1 < 2 ? 1 : 0) }) * state.period / 2
+            state.kickRush = perBeat >= (state.kickRush ? 1.2 : 1.6)
+        } else { state.kickRush = false }
         if s == .buildup {
             if shortE < refE * 0.12 { state.stop = true } else if shortE > refE * 0.3 { state.stop = false }
             // Time alone takes a build to 0.7 in 4 bars; only growing tension (riser, roll) takes it to the top,

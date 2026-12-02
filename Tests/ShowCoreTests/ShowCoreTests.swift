@@ -5,6 +5,7 @@ import XCTest
 struct Part {
     var seconds: Double
     var kick: Float = 0.8
+    var kicksPerBeat = 1.0      // 2 = 8th-note kicks, 4 = 16ths (kick rolls)
     var bass: Float = 0.3
     var hats: Float = 0.1
     var roll = false            // accelerating snare roll (build-up)
@@ -42,7 +43,8 @@ final class ShowCoreTests: XCTestCase {
                 let bpm = bpm + ramp * t
                 let tb = (beat - floor(beat)) * 60 / bpm
                 let th = ((beat + 0.5) - floor(beat + 0.5)) * 60 / bpm
-                var x = p.kick * Float(sin(2 * .pi * p.kickHz * tb) * exp(-tb / 0.08))
+                let kb = beat * p.kicksPerBeat, tk = (kb - floor(kb)) * 60 / bpm / p.kicksPerBeat
+                var x = p.kick * Float(sin(2 * .pi * p.kickHz * tk) * exp(-tk / 0.08))
                 x += p.bass * Float(sin(2 * .pi * p.bassHz * t)) * Float(min(1, tb / 0.1))   // sidechained sub
                 x += Float.random(in: -1...1, using: &rng) * Float(exp(-th / 0.02)) * p.hats
                 for f in p.chord { x += 0.06 * Float(sin(2 * .pi * f * t)) }
@@ -58,6 +60,19 @@ final class ShowCoreTests: XCTestCase {
             t0 += p.seconds
         }
         return out
+    }
+
+    /// Kick rush: a passage of fast kicks (8ths / 16ths) is seen as such, the plain four-on-the-floor is not.
+    func testKickRushDetected() {
+        for perBeat in [2.0, 4.0] {
+            var plain = false, rush = false
+            _ = run(render([Part(seconds: 20), Part(seconds: 10, kicksPerBeat: perBeat)])) { st in
+                if st.time > 12 && st.time < 19.5 && st.kickRush { plain = true }
+                if st.time > 23 && st.kickRush { rush = true }
+            }
+            XCTAssertFalse(plain, "four on the floor: no kick rush")
+            XCTAssertTrue(rush, "\(perBeat) kicks per beat: kick rush")
+        }
     }
 
     /// Linear DJ cross-fade between two renders.

@@ -83,6 +83,7 @@ private struct Ctx {
     var kickHit: Float    // sharp envelopes of the real onsets (not the beat grid)
     var snareHit: Float
     var sinceImpact: Double
+    var kickN = 0         // kicks counted since start: kick mode moves on every kick, not every beat
 }
 
 /// Turns a `MusicState` into colors for every zone, like a festival LD busking a set:
@@ -114,6 +115,7 @@ public final class ShowEngine {
     private var flashStart = -Double.infinity, seenFlash: Double?   // hand flash, capped like the strobe
     private var themeIdx = -1, themeDue = false, tracksOnTheme = 0, lookFast = false
     private var forced: Section?, forcedAt = 0.0
+    private var seenKick = -10.0, kickN = 0
     private var lastFlash = -1, lastStrobeKick = -10.0, strobeKicks = 0, lastHoldFlash = -1, flashLeft = 0, holdLeft = 0, longDrop = -1.0
     // "Mega drop": the one full-on, all-colours dazzle, kept for the biggest drop of a track and rare over the night
     private var buildPeak: Float = 0, buildLength: Float = 0
@@ -240,6 +242,7 @@ public final class ShowEngine {
         }
 
         let beats = max(0, (t - s.beatTime) / period)
+        if s.lastKick != seenKick { seenKick = s.lastKick; kickN += 1 }
         let phase = Float(beats - floor(beats))
         let beatIdx = s.beatCount + Int(beats)
         let barBeat = ((beatIdx - s.downbeat) % 4 + 4) % 4
@@ -391,7 +394,7 @@ public final class ShowEngine {
             coverage: min(1, baseCoverage * (1.3 - 0.6 * dark)),
             zoneCount: zones.count, width: 0.1,
             drive: s.drive, kickHit: s.kickStrength * Float(exp(-sinceKick / 0.07)),
-            snareHit: s.snareStrength * Float(exp(-(t - s.lastSnare) / 0.07)), sinceImpact: t - s.lastImpact)
+            snareHit: s.snareStrength * Float(exp(-(t - s.lastSnare) / 0.07)), sinceImpact: t - s.lastImpact, kickN: kickN)
 
         // Scene cross-fades (hard cut into a drop, like a real show)
         let newKey = SceneKey(section: s.section, variant: variant, anim: variant >= 0 ? pool[variant].0 : .pool, twist: twist)
@@ -763,7 +766,8 @@ public final class ShowEngine {
         if tw & 8 != 0 { let g = 0.3 + 0.7 * c.pulse; base *= g; accent *= g }                   // breathes on the beat
         if tw & 16 != 0, c.barBeat == 0 { fx += c.acc * c.pulse * c.pulse * 0.5 }               // a flash on every 1
         // kick-loop tracks: the moving scene only shows on the kicks (black in between), or plain kick copying
-        if c.drive > 0.6, hand.scene == nil, key.variant >= 0, [.verse, .chorus, .drop].contains(key.section) {
+        if c.s.kickRush, hand.scene == nil, key.section != .silence { (base, accent, fx) = kickMode(c, p) }
+        else if c.drive > 0.6, hand.scene == nil, key.variant >= 0, [.verse, .chorus, .drop].contains(key.section) {
             if tw & 64 != 0 { (base, accent, fx) = follow(c, p, key) }
             else { let g = c.kickDip * c.kickDip; base *= g; accent *= g; fx *= g }
         }
@@ -1100,6 +1104,23 @@ public final class ShowEngine {
             let blk = Int(mix64(UInt64(c.beatIdx)) % 15)
             let mine = ln * 5 + min(4, Int(p.h * 5)) == blk
             return (pal(c, c.beatIdx) * c.kickHit * (mine ? 1 : 0.05), c.acc * c.snareHit * 0.4, c.alt * stab * 0.5)
+        }
+    }
+
+    /// Kick mode (fast kicks): simple shapes that move on with every kick, nothing else. Never the whole ceiling at
+    /// once (16th kicks are ~8 a second: a third of the room at a time keeps each place under 3 flashes a second).
+    private func kickMode(_ c: Ctx, _ p: Pixel) -> (RGB, RGB, RGB) {
+        let ln = lane(p), k = c.kickN, hit = c.kickHit
+        let col = k % 8 == 0 ? c.acc : c.dom                   // the accent once every 8 kicks
+        switch (c.bar / 4 + c.s.trackSeed) % 3 {               // a new shape every 4 bars
+        case 0:   // strip after strip
+            return (col * hit * (ln == k % 3 ? 1 : 0), .zero, .zero)
+        case 1:   // one hard-edged block per strip, a new place on every kick
+            let blk = min(5, Int(p.h * 6))
+            return (col * hit * (blk == Int(mix64(UInt64(k) &* 3 &+ UInt64(ln)) % 6) ? 1 : 0), .zero, .zero)
+        default:  // the strips' thirds in turn, back and forth
+            let third = min(2, Int(p.h * 3)), step = [0, 1, 2, 1][k % 4]
+            return (col * hit * (third == step ? 1 : 0), .zero, .zero)
         }
     }
 

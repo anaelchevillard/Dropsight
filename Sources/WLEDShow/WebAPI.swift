@@ -66,6 +66,7 @@ extension ShowController {
         let m = music
         guard running else { return "" }
         if manualSection != nil { return "choisi à la main · la musique : \(m.section.rawValue)" }
+        if m.kickRush { return "mode kick · la lumière suit chaque kick" }
         if m.section == .buildup, m.dropETA.isFinite { return "drop dans ~\(Int(m.dropETA.rounded())) temps" }
         if !nowPlaying.isEmpty { return nowPlaying }
         return "morceau \(m.trackID + 1) · \(m.style)"

@@ -67,7 +67,7 @@ extension MusicAnalyzer {
         snareFluxMax = max(fS, snareFluxMax * 0.999)
         // A kick is concentrated in the lows: broadband noise (hats, claps, risers) also touches them, but evenly
         let lowFocus = (fK / Float(b1 - b0)) / max(fAll / Float(nb - b0), 1e-6)
-        if !silent, isOnset(fK, &kickHist, last: state.lastKick, gap: 0.12), lowFocus > 2.5 {
+        if !silent, isOnset(fK, &kickHist, last: state.lastKick, gap: 0.09), lowFocus > 2.5 {   // gap: 16th kicks up to ~165 BPM
             onKick(t: t, strength: min(1, fK / kickFluxMax))
             kicked = true
         }
