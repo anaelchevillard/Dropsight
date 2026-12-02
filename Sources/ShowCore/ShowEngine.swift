@@ -34,7 +34,7 @@ struct Director {
 
 private struct Pixel {
     let zone: Int
-    let u: Float          // position along the zone 0...1
+    var u: Float          // position along the zone 0...1
     var h: Float          // position along the room axis the zone follows: same way for strips wired in S
     let gy: Float         // position across that axis: with parallel strips, (h, gy) maps the ceiling like a screen
     let strip: Int        // index of the zone among the strips of its WLED chain (0 for a lone zone)
@@ -48,7 +48,9 @@ private struct Pixel {
     let segs: Int         // number of segments the zone is cut into for "negative space" patterns
 }
 
-private struct SceneKey: Equatable { let section: Section; let variant: Int }
+/// One scene: an animation (possibly borrowed from another moment) and its twist bits:
+/// 1 reversed, 2/4 speed, 8 locked to the beat, 16 flash on the 1, 32 colours turned, 64 copies the kick.
+private struct SceneKey: Equatable { let section: Section; let variant: Int; var anim: Anim = .pool; var twist = 0 }
 
 /// Everything shared by all pixels for one frame.
 private struct Ctx {
@@ -104,6 +106,7 @@ public final class ShowEngine {
     private var lookFrom: Look = (hex(0xFF0080), hex(0x00E5FF), hex(0xFFE600))
     private var lookTarget: Look = (hex(0xFF0080), hex(0x00E5FF), hex(0xFFE600))
     private var transitionStyle = 0
+    private var slotNo = -1, slotPick = 0, slotSection = Section.silence
     private var lookStart = -10.0
     private var lookTrack = -1, lookShift = 0
     private var lookName = ""
@@ -210,18 +213,34 @@ public final class ShowEngine {
         let barBeat = ((beatIdx - s.downbeat) % 4 + 4) % 4
         let bar = max(0, beatIdx - s.downbeat) / 4
         let sectionBeats = Float(beatIdx - s.sectionStartBeat) + phase
-        // New scene every 8 bars, in a per-track order; every 4th phrase of a long section is a solid-colour breather
+        // A new animation every slot of at most 3 s (2 bars on fast tracks, 1 bar, or half a bar on slow ones), drawn
+        // from a weighted pool that borrows moving scenes from the other moments, with a twist on top. Never the same twice.
         let phraseIdx = bar / 8
-        let n = UInt64(Self.anims(s.section).count)
-        func pick(_ i: Int) -> Int { Int(mix64(UInt64(s.trackSeed) &* 0x9E37_79B9 &+ UInt64(i)) % n) }
-        var variant = pick(phraseIdx)
-        if phraseIdx > 0, variant == pick(phraseIdx - 1) { variant = (variant + 1) % Int(n) }   // never the same scene twice in a row
+        let slotBeats = 8 * period <= 3 ? 8 : 4 * period <= 3 ? 4 : 2
+        let slot = max(0, beatIdx - s.downbeat) / slotBeats
+        let pool = Self.pool(s.section)
+        let salt = UInt64(Section.allCases.firstIndex(of: s.section) ?? 0) << 40
+        func raw(_ i: Int, not ex: Set<Int> = []) -> Int {
+            let total = pool.indices.reduce(0) { ex.contains($1) ? $0 : $0 + pool[$1].1 }
+            var r = Int(mix64(UInt64(s.trackSeed) &* 0x9E37_79B9 &+ UInt64(bitPattern: Int64(i)) &+ salt) % UInt64(max(1, total)))
+            for j in pool.indices where !ex.contains(j) { r -= pool[j].1; if r < 0 { return j } }
+            return 0
+        }
+        if slot != slotNo || s.section != slotSection {     // drawn once per slot, never what is playing now
+            let now = key.section == s.section ? pool.firstIndex { $0.0 == key.anim } : nil
+            slotPick = raw(slot, not: now.map { [$0] } ?? []); slotNo = slot; slotSection = s.section
+        }
+        var variant = slotPick
+        var twist = Int(mix64(UInt64(bitPattern: Int64(slot)) &* 0xD6E8_FEB8_6659_FD93 &+ UInt64(s.trackSeed)) % 64)
+        if s.section == .buildup || s.section == .silence { twist &= 1 }                 // a build keeps its own arc
+        if [.intro, .breakdown].contains(s.section) { twist &= ~(8 | 16) }               // calm: no beat lock, no flash
+        if s.drive > 0.6, [.verse, .chorus, .drop].contains(s.section), slot % 3 == 0 { twist |= 64 }
         // Strips playing against each other, changed every phrase: 0 together, 1 odd strips reversed, 2 staggered,
         // 3 reversed + staggered, 4 middle strip mirrored half a bar late. Together for the first phrase of a drop (unity hits).
         let desync = s.section == .drop && sectionBeats < 32 ? 0
             : Int(mix64(UInt64(s.trackSeed) &+ UInt64(phraseIdx) &* 0xA24B_AED4_963E_E407) % 5)
-        if [.verse, .chorus].contains(s.section), sectionBeats > 32, phraseIdx % 4 == 3 { variant = -1 }
-        if let k = manual.scene { variant = min(max(0, k), Int(n) - 1) }
+        if [.verse, .chorus].contains(s.section), sectionBeats > 32, slot % 16 == 15 { variant = -1 }   // a short breather
+        if let k = manual.scene { variant = min(max(0, k), Self.anims(s.section).count - 1); twist = 0 }
         updateLook(s, t: t)
 
         let lookK = Float(min(1, max(0, (t - lookStart) / 6)))      // 6 s for the new look to flow over the ceiling
@@ -308,13 +327,14 @@ public final class ShowEngine {
             snareHit: s.snareStrength * Float(exp(-(t - s.lastSnare) / 0.07)), sinceImpact: t - s.lastImpact)
 
         // Scene cross-fades (hard cut into a drop, like a real show)
-        let newKey = SceneKey(section: s.section, variant: variant)
+        let newKey = SceneKey(section: s.section, variant: variant, anim: variant >= 0 ? pool[variant].0 : .pool, twist: twist)
+        info.scene = variant < 0 ? "breather" : "\(newKey.anim)"
         if newKey != key {
             prevKey = key; key = newKey
             transitionStart = s.section == .drop ? -10 : t
             transitionStyle = Int(mix64(UInt64(beatIdx) &+ 7) % 4)
         }
-        let fade = Float(min(1, (t - transitionStart) / max(0.8, 2 * period)))   // two beats
+        let fade = Float(min(1, (t - transitionStart) / max(0.5, period)))   // one beat
 
         // Build end: cold-white strobe. Drop: colour strobe (main / accent, a cold-white flash every 4th),
         // never saturated red (seizure risk of its own, BT.1702)
@@ -527,6 +547,26 @@ public final class ShowEngine {
         }
     }
 
+    /// What each moment can play, with weights: its own scenes first (moving ones favoured over the fixed / flashing
+    /// ones), then moving scenes borrowed from the other moments, to surprise.
+    static func pool(_ s: Section) -> [(Anim, Int)] {
+        let own = anims(s).map { a -> (Anim, Int) in
+            switch a {
+            case .stars, .segments, .checker, .segments2, .pingpong, .stack, .trio, .chase, .slam, .roll, .blocks, .chase8: (a, 1)
+            case .pool, .ripple, .bounce, .eq, .wipe, .rise, .ladder, .closing: (a, 2)
+            default: (a, 3)
+            }
+        }
+        let borrowed: [Anim] = switch s {
+        case .silence, .buildup: []
+        case .intro, .breakdown: [.comet, .wave, .snake, .ripple]
+        case .verse: [.wave2, .spiral, .converge, .mirrorBeam, .sweep, .snakeFast, .zipper, .plasma, .aurora, .drift]
+        case .chorus: [.comet, .snake, .rain, .bounce, .ripple, .sweep, .burst, .zipper, .snakeFast, .shock, .rainFast, .plasma, .aurora]
+        case .drop: [.spiral, .wave2, .converge, .mirrorBeam, .comet, .snake, .rain, .bounce]
+        }
+        return own + borrowed.map { ($0, 2) }
+    }
+
     /// The ceiling as a low-res screen: shapes over (h along the strips, gy across them). Returns 0...1.
     private func grid(_ c: Ctx, _ p: Pixel, _ shape: GridShape, speed: Double = 1) -> Float {
         switch shape {
@@ -571,8 +611,25 @@ public final class ShowEngine {
         return p.zone == (c.bar + c.s.trackSeed) % c.zoneCount ? 1 : others
     }
 
-    private func shade(_ c: Ctx, _ p: Pixel, _ key: SceneKey) -> RGB {
-        let (base, accent, fx) = layers(c, p, key)
+    private func shade(_ c0: Ctx, _ p0: Pixel, _ key: SceneKey) -> RGB {
+        var c = c0, p = p0
+        let tw = key.twist
+        if tw & 1 != 0 { p.h = 1 - p.h; p.u = 1 - p.u }
+        let speed = [1, 2, 1.5, 0.5][(tw >> 1) & 3] * ([.intro, .breakdown].contains(key.section) ? 0.5 : 1)
+        if speed != 1 { c.mb *= speed }
+        if speed == 2 {     // shapes driven by the beat phase run twice per beat
+            c.phase = frac(Double(c.phase) * 2); c.pulse = Float(exp(-Double(c.phase) * c.period / 0.3))
+            c.barPhase = frac(Double(c.barPhase) * 2)
+        }
+        if tw & 32 != 0 { (c.dom, c.acc, c.alt) = (c.acc, c.alt, c.dom) }
+        var (base, accent, fx) = layers(c, p, key)
+        if tw & 8 != 0 { let g = 0.3 + 0.7 * c.pulse; base *= g; accent *= g }                   // breathes on the beat
+        if tw & 16 != 0, c.barBeat == 0 { fx += c.acc * c.pulse * c.pulse * 0.5 }               // a flash on every 1
+        // kick-loop tracks: the moving scene only shows on the kicks (black in between), or plain kick copying
+        if c.drive > 0.6, manual.scene == nil, key.variant >= 0, [.verse, .chorus, .drop].contains(key.section) {
+            if tw & 64 != 0 { (base, accent, fx) = follow(c, p, key) }
+            else { let g = c.kickDip * c.kickDip; base *= g; accent *= g; fx *= g }
+        }
         return switch p.role {
         case .all: base + accent + fx
         case .wash: base + accent * 0.25
@@ -625,130 +682,25 @@ public final class ShowEngine {
             let blast = lerp(c.acc, c.dom, k) * (1 - 0.5 * k)
             return (blast, .zero, .zero)
         }
-        if c.drive > 0.6, manual.scene == nil, [.verse, .chorus, .drop].contains(key.section) { return follow(c, p, key) }
-        let list = Self.anims(key.section)
-        let anim = list[min(max(0, key.variant), list.count - 1)]
+        let anim = key.anim
         let ln = lane(p)
         let lh = p.strips > 1 ? p.h : frac(Double(p.h * 3))    // position inside the lane (a third of a lone strip)
 
+        // Each moment sets the level; the animations themselves can play in any moment (borrowed scenes)
+        let breath = 0.6 + 0.4 * (0.5 - 0.5 * cos(2 * .pi * c.barPhase))
+        let tint = lerp(c.dom, c.acc, s.vocals * 0.5)
+        let punch = Float(exp(-Double(c.phase) * c.period / 0.12))
+        let even = c.beatIdx % 2 == 0
+        let lvl: Float, fx: RGB
         switch key.section {
         case .silence:
             return (.zero, .zero, .zero)
-
         case .intro, .breakdown:
-            let breath = 0.6 + 0.4 * (0.5 - 0.5 * cos(2 * .pi * c.barPhase))
-            let tint = lerp(c.dom, c.acc, s.vocals * 0.5)
-            let lvl = (0.15 + 0.35 * s.level) * breath
-            switch anim {
-            case .slowWave:
-                let w = grid(c, p, .wave, speed: 0.5)
-                return (tint * w * lvl, .zero, white * sparkle * w * 0.3)
-            case .slowBeam:
-                return (tint * grid(c, p, .beam, speed: 0.25) * 0.8 * lvl, .zero, .zero)
-            case .stars:      // a few LEDs twinkling slowly in the three colours
-                guard hash01(p.index, 13) < 0.3 else { return (.zero, .zero, .zero) }
-                let ph = hash01(p.index, 77)
-                let tw = pow(max(0, sin(2 * .pi * (Float(c.mb) / 8 + ph))), 6)
-                return (pal(c, Int(ph * 3)) * tw * lvl * 1.5, .zero, .zero)
-            case .plasma:     // slow colour clouds mixing the three colours
-                let tt = Float(c.mb) / 8
-                let v = (sin(p.h * 6.3 + tt * 2) + sin(p.gy * 5 - tt * 1.5) + sin((p.h + p.gy) * 4 + tt)) / 3
-                let k = 0.5 + 0.5 * v
-                let col = k < 0.5 ? lerp(c.dom, c.acc, k * 2) : lerp(c.acc, c.alt, k * 2 - 1)
-                return (col * pow(k, 3) * lvl * 1.4, .zero, .zero)
-            case .aurora:     // a slow wave per strip, each one out of step with its neighbour
-                let w = pow(0.5 + 0.5 * sin(2 * .pi * (p.h * 0.8 + Float(ln) * 0.33 - Float(c.mb) / 16)), 4)
-                return (lerp(c.dom, c.alt, p.h) * w * lvl, .zero, .zero)
-            case .drift:      // one band of light crawling along the cable, colour changing along its length
-                let d = abs(snakePos(p) - frac(c.mb / 32)), dd = min(d, 1 - d)
-                let w = max(0, 1 - dd / 0.12)
-                return (lerp(c.dom, c.acc, dd / 0.12) * w * w * lvl * 1.3, .zero, .zero)
-            default:          // one soft pool of light drifting slowly; the rest of the room stays dark
-                let center = 0.5 + 0.35 * sin(t * 0.12 + Float(p.zone) * 1.7)
-                let shape = pow(max(0, 1 - abs(p.h - center) / (0.1 + 0.12 * s.mid)), 2) * focus(c, p, others: 0.35)
-                return (tint * shape * lvl, .zero, white * sparkle * shape * 0.3)
-            }
-
+            lvl = (0.15 + 0.35 * s.level) * breath; fx = .zero
         case .verse:
-            let lvl = 0.3 + 0.4 * s.level
-            switch anim {
-            case .comet:
-                let k = comet(c, p)
-                return (c.dom * k * lvl, c.acc * k * c.kick * 0.3, white * sparkle * k * 0.3)
-            case .ripple:
-                let r = grid(c, p, .ripple)
-                return (c.dom * r * lvl, c.acc * r * c.kick * 0.4, .zero)
-            case .wave:
-                let w = grid(c, p, .wave, speed: 0.5)
-                return (lerp(c.dom, c.acc, p.gy * 0.5) * w * lvl * (0.7 + 0.3 * c.pulse), .zero, white * sparkle * w * 0.3)
-            case .snake:      // one lap of the whole cable every 4 bars
-                let (k, behind) = snake(c, p, beatsPerLap: 16)
-                return (lerp(c.acc, c.dom, min(1, behind * 8)) * k * lvl, c.alt * k * c.kick * 0.3, .zero)
-            case .rain:
-                let k = rain(c, p, perBeat: 1)
-                return (pal(c, ln + c.bar) * k * lvl, .zero, white * sparkle * k * 0.3)
-            case .bounce:     // a ball bouncing off the start of the strips on every beat
-                let y = (1 - pow(2 * c.phase - 1, 2)) * 0.9
-                let k = max(0, 1 - abs(p.h - y) / c.width)
-                return (c.dom * k * lvl, c.acc * k * c.kick * 0.5, .zero)
-            case .checker:    // blocks in two colours swapping on the beat
-                let b = Int(p.h * 6) + ln + c.beatIdx
-                let k = sin(.pi * frac(Double(p.h * 6))) * (0.5 + 0.5 * c.pulse) * 0.6
-                return ((b % 2 == 0 ? c.dom : c.acc) * k * lvl, .zero, .zero)
-            case .eq:
-                return (equalizer(c, p, lh, ln) * lvl, .zero, .zero)
-            default:   // soft segments swapping on the beat
-                let m = mask(c, p, step: c.beatIdx, coverage: c.coverage)
-                return (c.dom * m * lvl * (0.6 + 0.4 * c.pulse) * focus(c, p, others: 0.25), c.acc * m * c.kick * 0.3, white * sparkle * m * 0.3)
-            }
-
+            lvl = 0.3 + 0.4 * s.level; fx = .zero
         case .chorus:
-            let lvl = 0.35 + 0.45 * s.level
-            let fx = c.acc * c.crash * 0.6
-            switch anim {
-            case .wave2:      // two-colour diagonal waves
-                let w = grid(c, p, .wave)
-                return (lerp(c.dom, c.acc, p.gy) * w * lvl * (0.7 + 0.3 * c.pulse), .zero, fx)
-            case .chase:      // strips answer one another, one per beat, with trails
-                let ch = grid(c, p, .chase)
-                return (c.dom * ch * lvl + c.acc * 0.05, .zero, white * sparkle * ch + fx)
-            case .mirrorBeam: // mirrored bars opening from the middle on each beat, a slow accent beam behind
-                return (c.dom * grid(c, p, .mirror) * lvl, c.acc * grid(c, p, .beam, speed: 0.5) * 0.3, fx)
-            case .converge:   // two bars from the ends meeting in the middle on the beat
-                let d = abs(p.h - 0.5) * 2
-                let k = max(0, 1 - abs(d - (1 - c.phase)) / (c.width * 2))
-                return (pal(c, ln) * k * lvl, c.alt * (d < 0.12 ? c.pulse : 0) * 0.5, fx)
-            case .pingpong:   // halves of the ceiling answering each other, crossed from strip to strip
-                let side = p.h < 0.5 ? 0 : 1
-                let on: Float = (side + c.beatIdx + ln) % 2 == 0 ? 1 : 0
-                return (pal(c, side) * on * c.pulse * lvl * 0.8, .zero, fx)
-            case .spiral:     // two arms turning over the ceiling, one per colour
-                let a = atan2(p.gy - 0.5, p.h - 0.5) / (2 * .pi) + 0.5
-                let x = a * 2 - frac(c.mb / 8)
-                let d = x - floor(x)
-                let k = max(0, 1 - min(d, 1 - d) / c.width)
-                return (pal(c, Int(floor(x + 2)) % 2) * k * lvl, .zero, fx)
-            case .wipe:       // every bar, the next colour wipes over the ceiling
-                let x = c.barPhase
-                let tail: Float = p.h <= x ? max(0, 1 - (x - p.h) * 4) : 0
-                let edge = max(0, 1 - abs(p.h - x) / 0.05)
-                return (pal(c, c.bar) * tail * lvl * 0.4, pal(c, c.bar + 1) * edge * lvl, fx)
-            case .stack:      // the bar counted on the ceiling: a quarter more each beat
-                let q = Int(p.h * 4)
-                guard q <= c.barBeat else { return (.zero, .zero, fx) }
-                return (pal(c, q) * lvl * (q == c.barBeat ? 0.4 + 0.6 * c.pulse : 0.3), .zero, fx)
-            case .trio:       // one colour per strip, rotating every bar
-                let m = mask(c, p, step: c.beatIdx, coverage: min(1, c.coverage + 0.2))
-                return (pal(c, ln + c.bar) * m * lvl * (0.6 + 0.4 * c.pulse), .zero, fx)
-            case .eq:
-                return (equalizer(c, p, lh, ln) * lvl, .zero, fx)
-            default:          // two-colour segments
-                let m = mask(c, p, step: c.beatIdx, coverage: c.coverage)
-                let seg = Int(u * Float(p.segs))
-                let base = ((seg + c.beatIdx) % 2 == 0 ? c.dom : c.acc) * m * lvl * (0.6 + 0.4 * c.pulse)
-                return (base, .zero, white * sparkle * m + fx)
-            }
-
+            lvl = 0.35 + 0.45 * s.level; fx = c.acc * c.crash * 0.6
         case .buildup:
             if s.stop || (c.blackoutBeforeDrop && s.dropETA <= 1 && s.buildup > 0.4) { return (.zero, .zero, .zero) }
             let pr = s.buildup
@@ -780,57 +732,181 @@ public final class ShowEngine {
                 let m = mask(c, p, step: Int(c.mb * c.strobeRate), coverage: c.coverage)
                 return (tint * rise * (0.08 + 0.3 * pr) * calm, tint * m * rise * swell * (0.2 + 0.5 * pr) * calm, .zero)
             }
-
         case .drop:
             if c.sinceSection < 0.35 { let e = dropEntry(c, p); return (e, e, e) }
             let ph = phraseHit(c)
             if ph > 0.05 { let h = c.acc * ph; return (h, h, h) }
             // Drop = hits on the beat over the whole length of the strips, black in between (no glow that never ends)
-            let fx = white * sparkle * 0.5 + c.acc * c.crash * 0.6
-            let punch = Float(exp(-Double(c.phase) * c.period / 0.12))
-            let even = c.beatIdx % 2 == 0
-            switch anim {
-            case .slam:       // the 1 of every bar hits all strips, the other beats one strip each, colours alternating
-                let mine = c.barBeat == 0 || ln == c.beatIdx % 3
-                return ((even ? c.dom : c.acc) * punch * (mine ? 1 : 0), .zero, fx)
-            case .burst:      // from the middle to both ends on every beat, bright front
+            lvl = 1; fx = white * sparkle * 0.5 + c.acc * c.crash * 0.6
+        }
+
+        let (b, a, f): (RGB, RGB, RGB) = switch anim {
+        // calm
+        case .slowWave:
+            { let w = grid(c, p, .wave, speed: 0.5); return (tint * w * lvl, .zero, white * sparkle * w * 0.3) }()
+        case .slowBeam:
+            (tint * grid(c, p, .beam, speed: 0.25) * 0.8 * lvl, .zero, .zero)
+        case .stars:      // a few LEDs twinkling slowly in the three colours
+            {
+                guard hash01(p.index, 13) < 0.3 else { return (.zero, .zero, .zero) }
+                let ph = hash01(p.index, 77)
+                let tw = pow(max(0, sin(2 * .pi * (Float(c.mb) / 8 + ph))), 6)
+                return (pal(c, Int(ph * 3)) * tw * lvl * 1.5, .zero, .zero)
+            }()
+        case .plasma:     // slow colour clouds mixing the three colours
+            {
+                let tt = Float(c.mb) / 8
+                let v = (sin(p.h * 6.3 + tt * 2) + sin(p.gy * 5 - tt * 1.5) + sin((p.h + p.gy) * 4 + tt)) / 3
+                let k = 0.5 + 0.5 * v
+                let col = k < 0.5 ? lerp(c.dom, c.acc, k * 2) : lerp(c.acc, c.alt, k * 2 - 1)
+                return (col * pow(k, 3) * lvl * 1.4, .zero, .zero)
+            }()
+        case .aurora:     // a slow wave per strip, each one out of step with its neighbour
+            (lerp(c.dom, c.alt, p.h) * pow(0.5 + 0.5 * sin(2 * .pi * (p.h * 0.8 + Float(ln) * 0.33 - Float(c.mb) / 16)), 4) * lvl, .zero, .zero)
+        case .drift:      // one band of light crawling along the cable, colour changing along its length
+            {
+                let d = abs(snakePos(p) - frac(c.mb / 32)), dd = min(d, 1 - d)
+                let w = max(0, 1 - dd / 0.12)
+                return (lerp(c.dom, c.acc, dd / 0.12) * w * w * lvl * 1.3, .zero, .zero)
+            }()
+        case .pool:       // one soft pool of light drifting slowly; the rest of the room stays dark
+            {
+                let center = 0.5 + 0.35 * sin(t * 0.12 + Float(p.zone) * 1.7)
+                let shape = pow(max(0, 1 - abs(p.h - center) / (0.1 + 0.12 * s.mid)), 2) * focus(c, p, others: 0.35)
+                return (tint * shape * lvl, .zero, white * sparkle * shape * 0.3)
+            }()
+        // verse
+        case .comet:
+            { let k = comet(c, p); return (c.dom * k * lvl, c.acc * k * c.kick * 0.3, white * sparkle * k * 0.3) }()
+        case .ripple:
+            { let r = grid(c, p, .ripple); return (c.dom * r * lvl, c.acc * r * c.kick * 0.4, .zero) }()
+        case .wave:
+            { let w = grid(c, p, .wave, speed: 0.5); return (lerp(c.dom, c.acc, p.gy * 0.5) * w * lvl * (0.7 + 0.3 * c.pulse), .zero, white * sparkle * w * 0.3) }()
+        case .snake:      // one lap of the whole cable every 4 bars
+            { let (k, behind) = snake(c, p, beatsPerLap: 16); return (lerp(c.acc, c.dom, min(1, behind * 8)) * k * lvl, c.alt * k * c.kick * 0.3, .zero) }()
+        case .rain:
+            { let k = rain(c, p, perBeat: 1); return (pal(c, ln + c.bar) * k * lvl, .zero, white * sparkle * k * 0.3) }()
+        case .bounce:     // a ball bouncing off the start of the strips on every beat
+            {
+                let y = (1 - pow(2 * c.phase - 1, 2)) * 0.9
+                let k = max(0, 1 - abs(p.h - y) / c.width)
+                return (c.dom * k * lvl, c.acc * k * c.kick * 0.5, .zero)
+            }()
+        case .checker:    // blocks in two colours swapping on the beat
+            {
+                let b = Int(p.h * 6) + ln + c.beatIdx
+                let k = sin(.pi * frac(Double(p.h * 6))) * (0.5 + 0.5 * c.pulse) * 0.6
+                return ((b % 2 == 0 ? c.dom : c.acc) * k * lvl, .zero, .zero)
+            }()
+        case .eq:
+            (equalizer(c, p, lh, ln) * lvl, .zero, .zero)
+        case .segments:   // soft segments swapping on the beat
+            {
+                let m = mask(c, p, step: c.beatIdx, coverage: c.coverage)
+                return (c.dom * m * lvl * (0.6 + 0.4 * c.pulse) * focus(c, p, others: 0.25), c.acc * m * c.kick * 0.3, white * sparkle * m * 0.3)
+            }()
+        // chorus
+        case .wave2:      // two-colour diagonal waves
+            (lerp(c.dom, c.acc, p.gy) * grid(c, p, .wave) * lvl * (0.7 + 0.3 * c.pulse), .zero, .zero)
+        case .chase:      // strips answer one another, one per beat, with trails
+            { let ch = grid(c, p, .chase); return (c.dom * ch * lvl + c.acc * 0.05, .zero, white * sparkle * ch) }()
+        case .mirrorBeam: // mirrored bars opening from the middle on each beat, a slow accent beam behind
+            (c.dom * grid(c, p, .mirror) * lvl, c.acc * grid(c, p, .beam, speed: 0.5) * 0.3, .zero)
+        case .converge:   // two bars from the ends meeting in the middle on the beat
+            {
+                let d = abs(p.h - 0.5) * 2
+                let k = max(0, 1 - abs(d - (1 - c.phase)) / (c.width * 2))
+                return (pal(c, ln) * k * lvl, c.alt * (d < 0.12 ? c.pulse : 0) * 0.5, .zero)
+            }()
+        case .pingpong:   // halves of the ceiling answering each other, crossed from strip to strip
+            {
+                let side = p.h < 0.5 ? 0 : 1
+                let on: Float = (side + c.beatIdx + ln) % 2 == 0 ? 1 : 0
+                return (pal(c, side) * on * c.pulse * lvl * 0.8, .zero, .zero)
+            }()
+        case .spiral:     // two arms turning over the ceiling, one per colour
+            {
+                let a = atan2(p.gy - 0.5, p.h - 0.5) / (2 * .pi) + 0.5
+                let x = a * 2 - frac(c.mb / 8)
+                let d = x - floor(x)
+                let k = max(0, 1 - min(d, 1 - d) / c.width)
+                return (pal(c, Int(floor(x + 2)) % 2) * k * lvl, .zero, .zero)
+            }()
+        case .wipe:       // every bar, the next colour wipes over the ceiling
+            {
+                let x = c.barPhase
+                let tail: Float = p.h <= x ? max(0, 1 - (x - p.h) * 4) : 0
+                let edge = max(0, 1 - abs(p.h - x) / 0.05)
+                return (pal(c, c.bar) * tail * lvl * 0.4, pal(c, c.bar + 1) * edge * lvl, .zero)
+            }()
+        case .stack:      // the bar counted on the ceiling: a quarter more each beat
+            {
+                let q = Int(p.h * 4)
+                guard q <= c.barBeat else { return (.zero, .zero, .zero) }
+                return (pal(c, q) * lvl * (q == c.barBeat ? 0.4 + 0.6 * c.pulse : 0.3), .zero, .zero)
+            }()
+        case .trio:       // one colour per strip, rotating every bar
+            { let m = mask(c, p, step: c.beatIdx, coverage: min(1, c.coverage + 0.2)); return (pal(c, ln + c.bar) * m * lvl * (0.6 + 0.4 * c.pulse), .zero, .zero) }()
+        case .segments2:  // two-colour segments
+            {
+                let m = mask(c, p, step: c.beatIdx, coverage: c.coverage)
+                let seg = Int(u * Float(p.segs))
+                return (((seg + c.beatIdx) % 2 == 0 ? c.dom : c.acc) * m * lvl * (0.6 + 0.4 * c.pulse), .zero, white * sparkle * m)
+            }()
+        // drop (full level in a drop, the moment's level when borrowed)
+        case .slam:       // the 1 of every bar hits all strips, the other beats one strip each, colours alternating
+            { let mine = c.barBeat == 0 || ln == c.beatIdx % 3; return ((even ? c.dom : c.acc) * punch * (mine ? lvl : 0), .zero, .zero) }()
+        case .burst:      // from the middle to both ends on every beat, bright front
+            {
                 let d = abs(p.h - 0.5) * 2, front = min(1, c.phase * 1.4)
                 let k: Float = d <= front ? exp(-(front - d) * 5) * (1 - 0.6 * c.phase) : 0
-                return (lerp(c.acc, c.dom, d) * k, .zero, fx)
-            case .zipper:     // each beat zips one end to the other in a quarter beat, then the strip fades
+                return (lerp(c.acc, c.dom, d) * k * lvl, .zero, .zero)
+            }()
+        case .zipper:     // each beat zips one end to the other in a quarter beat, then the strip fades
+            {
                 let z = min(1, c.phase * 4), x = ln % 2 == 0 ? p.h : 1 - p.h
                 let k: Float = x <= z ? exp(-max(0, c.phase - 0.25) * 5) : 0
-                return (pal(c, c.beatIdx + ln) * k, .zero, fx)
-            case .roll:       // beats 1-3 hit everything, beat 4 rolls over the strips in triplets
+                return (pal(c, c.beatIdx + ln) * k * lvl, .zero, .zero)
+            }()
+        case .roll:       // beats 1-3 hit everything, beat 4 rolls over the strips in triplets
+            {
                 if c.barBeat == 3 {
                     let i = Int(c.phase * 3), f = c.phase * 3 - Float(i)
-                    return (pal(c, i) * (ln == i ? exp(-f * 3) : 0), .zero, fx)
+                    return (pal(c, i) * (ln == i ? exp(-f * 3) * lvl : 0), .zero, .zero)
                 }
-                return ((even ? c.dom : c.acc) * punch, .zero, fx)
-            case .chase8:     // every 8th note a different strip, full length
+                return ((even ? c.dom : c.acc) * punch * lvl, .zero, .zero)
+            }()
+        case .chase8:     // every 8th note a different strip, full length
+            {
                 let e8 = c.beatIdx * 2 + (c.phase < 0.5 ? 0 : 1)
                 let f = c.phase < 0.5 ? c.phase * 2 : c.phase * 2 - 1
-                return (pal(c, e8 / 3) * (ln == e8 % 3 ? exp(-f * 3) : 0), .zero, fx)
-            case .blocks:     // two-colour blocks swapping hard on the beat
+                return (pal(c, e8 / 3) * (ln == e8 % 3 ? exp(-f * 3) * lvl : 0), .zero, .zero)
+            }()
+        case .blocks:     // two-colour blocks swapping hard on the beat
+            {
                 let b = Int(p.h * 5) + ln + c.beatIdx
                 let k = sin(.pi * frac(Double(p.h * 5))) * (0.2 + 0.8 * punch)
-                return ((b % 2 == 0 ? c.dom : c.acc) * k, .zero, fx)
-            case .snakeFast:  // a snake round the whole cable every bar
-                let (k, behind) = snake(c, p, beatsPerLap: 4)
-                return (lerp(c.acc, c.dom, min(1, behind * 6)) * k, c.alt * k * c.kick * 0.5, fx)
-            case .shock:      // a shockwave leaving the middle on every kick, colour changing each beat
+                return ((b % 2 == 0 ? c.dom : c.acc) * k * lvl, .zero, .zero)
+            }()
+        case .snakeFast:  // a snake round the whole cable every bar
+            { let (k, behind) = snake(c, p, beatsPerLap: 4); return (lerp(c.acc, c.dom, min(1, behind * 6)) * k * lvl, c.alt * k * c.kick * 0.5, .zero) }()
+        case .shock:      // a shockwave leaving the middle on every kick, colour changing each beat
+            {
                 let r = simd_length(SIMD2<Float>(p.h - 0.5, (p.gy - 0.5) * 0.6))
                 let k = max(0, 1 - abs(r - c.shock) / c.width) * max(0, 1 - c.shock)
-                return (pal(c, c.beatIdx) * k, .zero, fx)
-            case .rainFast:
-                return (pal(c, ln + c.beatIdx) * rain(c, p, perBeat: 2), .zero, fx)
-            default:          // a bar crossing the whole strip on each beat, back the other way on the next
+                return (pal(c, c.beatIdx) * k * lvl, .zero, .zero)
+            }()
+        case .rainFast:
+            (pal(c, ln + c.beatIdx) * rain(c, p, perBeat: 2) * lvl, .zero, .zero)
+        default:          // sweep: a bar crossing the whole strip on each beat, back the other way on the next
+            {
                 let x = even ? c.phase : 1 - c.phase
                 let behind = even ? x - p.h : p.h - x
                 let k: Float = behind >= -0.02 ? exp(-max(0, behind) * 8) : 0
-                return (c.dom * k, c.acc * k * punch * 0.5, fx)
-            }
+                return (c.dom * k * lvl, c.acc * k * punch * 0.5 * lvl, .zero)
+            }()
         }
+        return (b, a, f + fx)
     }
 
     /// The first 0.35 s of a drop: the one moment the whole room goes full, a different hit on each drop.

@@ -176,7 +176,7 @@ final class EngineTests: XCTestCase {
     /// Trance / Hard: the light copies the kick (black between kicks) even before the analyzer's own loop detector agrees.
     func testHardStyleFollowsKick() {
         var z = Zone(); z.ledCount = 60; z.host = "x"
-        func darkest(style: String) -> Float {
+        func darkShare(style: String) -> Float {
             let e = ShowEngine(zones: z.split(into: 3))
             var s = MusicState(); s.bpm = 145; s.period = 60 / 145; s.level = 0.9; s.section = .chorus; s.sectionStart = -100
             s.style = style; s.kickDensity = 1; s.kickStrength = 1
@@ -187,10 +187,33 @@ final class EngineTests: XCTestCase {
                 let c = e.render(s, at: t)
                 lit.append(c.reduce(0) { $0 + max($1.x, $1.y, $1.z) } / Float(c.count))
             }
-            return lit.suffix(120).min()!
+            let w = lit.suffix(120)
+            return Float(w.filter { $0 < 0.02 }.count) / Float(w.count)
         }
-        XCTAssertLessThan(darkest(style: "Trance / Hard"), 0.02, "black between kicks")
-        XCTAssertGreaterThan(darkest(style: "House"), 0.02, "normal scenes keep some light")
+        XCTAssertGreaterThan(darkShare(style: "Trance / Hard"), 0.1, "black between kicks")
+        XCTAssertLessThan(darkShare(style: "House"), 0.05, "normal scenes keep some light")
+    }
+
+    /// No animation runs more than 3 s: a new one (often borrowed from another moment) every bar or two, never twice in a row.
+    func testScenesChangeWithinThreeSeconds() {
+        var z = Zone(); z.ledCount = 60; z.host = "x"
+        for (bpm, sec) in [(128.0, Section.chorus), (70, .verse), (174, .drop), (100, .breakdown)] {
+            let e = ShowEngine(zones: z.split(into: 3))
+            var s = MusicState(); s.bpm = bpm; s.period = 60 / bpm; s.level = 0.8; s.section = sec
+            s.sectionStart = -100; s.sectionStartBeat = -400
+            var run = 0.0, longest = 0.0, last = "", seen = Set<String>()
+            for f in 0..<(60 * 60) {
+                let t = Double(f) / 60
+                s.beatCount = Int(t / s.period); s.beatTime = Double(s.beatCount) * s.period
+                _ = e.render(s, at: t)
+                let name = e.info.scene
+                seen.insert(name)
+                run = name == last ? run + 1.0 / 60 : 0; last = name
+                longest = max(longest, run)
+            }
+            XCTAssertLessThanOrEqual(longest, 3.05, "\(sec) at \(bpm) BPM")
+            XCTAssertGreaterThan(seen.count, 8, "\(sec): a varied mix")
+        }
     }
 
     func testStripEditing() {

@@ -147,5 +147,6 @@ public struct FrameInfo {
     public var pan: Float = 0.5
     public var tilt: Float = 0.5
     public var intensity: Float = 1
+    public var scene = ""     // animation playing (debug / tests)
     public init() {}
 }

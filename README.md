@@ -43,7 +43,8 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
   - fondu de 6 s au changement de morceau ;
   - les couleurs s'inversent au drop.
 - **Plafond comme un écran** : avec des bandes parallèles, l'app dessine sur tout le plafond (barre qui balaie, bande par bande, vagues diagonales, onde depuis le centre, faisceau qui tourne).
-- 2 à 4 scènes par section, dans un ordre propre à chaque morceau ; une phrase sur 4 des longues sections est une **respiration en couleur unie**.
+- **Jamais plus de 3 s la même animation** : une nouvelle toutes les 2 mesures (morceaux rapides), chaque mesure, ou demi-mesure (morceaux lents), jamais deux fois de suite. Tirage pondéré : les animations qui bougent sont favorisées, les scènes fixes / à flash (ping-pong, damier, blocs…) restent rares pour surprendre, et chaque moment **emprunte des animations aux autres** (comètes et serpent au refrain, spirale et vagues au drop, plasma accéléré au couplet…).
+- **Twists** tirés à chaque changement : sens inversé, accéléré ×1,5 / ×2 ou ralenti, respiration calée sur le beat, flash d'accent sur le 1, couleurs tournées. Une courte respiration en couleur unie de temps en temps dans les longues sections.
 - **Sécurité photosensible** : 3 flashs/s au plus (WCAG 2.3.1, ITU-R BT.1702) dans tous les profils sauf « Festival » (6/s, avec avertissement) ; pas de flash rouge saturé en profils Doux et Sécurité.
 - **Confort des yeux** : pas de flash à chaque temps, des lumières qui montent et descendent en douceur ; le vrai strobe blanc est réservé à la fin des montées et aux premiers temps du drop (fader Strobe, coupé en profils Doux / Sécurité photosensible).
 - 16 duos de couleurs façon festival (couleur saturée + complémentaire : rose/cyan, jaune/magenta, vert/violet…), tirés pour chaque morceau ; deux morceaux de suite n'ont jamais la même couleur principale ; pas de blanc comme couleur, le rouge est gardé pour les drops intenses.
@@ -58,7 +59,7 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
 - **36 trios de couleurs** (principale, accent, 3e couleur) rangés en familles ; le ressenti du morceau choisit la famille : techno → acide / glace / profond, chill ou lent → coucher de soleil / profond / bonbon, euphorique → néon / bonbon.
 - **Transitions** : entre deux scènes, fondu, volet le long des bandes, bande après bande ou depuis le milieu ; à un changement de morceau, les nouvelles couleurs coulent le long des bandes. Chaque drop entre différemment (flash, onde de choc, bandes qui claquent l'une après l'autre, trio).
 - **Tempo** : au-delà de 150 BPM (drum & bass), les formes bougent à mi-tempo pour rester lisibles.
-- **Mode kick (techno, Justice, Gesaffelstein, et tout le style Trance / Hard dès que le kick joue)** : quand le kick tourne sans arrêt, la lumière arrête de « raconter une structure » et copie la musique : chaque kick allume la bande suivante ou frappe tout le plafond, les snares et les stabs de synthé posent la couleur d'accent, le retour du kick après une coupure fait un impact de couleur + une rafale de strobe, et la dernière mesure de chaque bloc de 4 a son strobe.
+- **Mode kick (techno, Justice, Gesaffelstein, et tout le style Trance / Hard dès que le kick joue)** : quand le kick tourne sans arrêt, la lumière arrête de « raconter une structure » et copie la musique : les animations qui bougent ne s'allument que sur les kicks (noir entre deux), et un créneau sur trois copie le kick tel quel (chaque kick allume la bande suivante ou frappe tout le plafond), les snares et les stabs de synthé posent la couleur d'accent, le retour du kick après une coupure fait un impact de couleur + une rafale de strobe, et la dernière mesure de chaque bloc de 4 a son strobe.
 - Strobe = éclairs d'une seule image : ça éblouit et fige le mouvement comme un vrai strobe, sans éclairer la pièce (on reste dans le noir).
 - Strobe blanc froid en fin de montée ; au drop, strobe en couleur (principale → accent → 3e couleur → blanc froid), environ 5 s après une vraie montée, 4 temps sinon. Les flashs de couleur durent 2 images pour qu'on voie la couleur. Sur les bandes RGBW, la LED blanche (souvent chaude) ne sert qu'aux teintes chaudes.
 - Changement de morceau : il faut une autre tonalité que tout le morceau entendu jusque-là, confirmée par le son ou le tempo pendant 6 mesures (seuils mesurés sur de vrais morceaux et mix). `swift run -c release ShowEval --trace <fichiers audio>` montre ce que voit l'analyse.
@@ -66,7 +67,7 @@ App macOS (14.2+) qui écoute la musique du Mac (tout le système, une app au ch
 - **Bandes sur un même câble DATA** (Appareils › zone WLED › « Bandes sur ce câble DATA ») : choisis le nombre de bandes ; la bande sélectionnée s'allume en rouge sur les vraies LEDs pour ajuster sa longueur. Ordre et sens sont déduits du câble (montage en S), les effets traversent toutes les bandes dans le même sens.
 - Zones placées dans la pièce : les ondes de choc partent du centre de la salle.
 - Rôles par zone : Tout, Ambiance, Accents, Strobe/FX, Spectre (y compris matrices 2D).
-- Deux variantes par section qui alternent à chaque phrase, et fondus entre scènes (coupure franche au drop).
+- Fondus d'un temps entre scènes (coupure franche au drop).
 - Effets :
   - « pompe » façon sidechain sur le kick ;
   - blackout avant le drop ;
