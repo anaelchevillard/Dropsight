@@ -177,8 +177,12 @@ final class ShowController: ObservableObject {
     func chooseFile() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        loadFile(url)
+        // Not runModal: it would freeze the app (and the control page's server) while the panel is open
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { [weak self] r in
+            guard r == .OK, let url = panel.url else { return }
+            Task { @MainActor in self?.loadFile(url) }
+        }
     }
 
     /// Built-in demo DJ set (synthetic): try the effects and the strip setup without music.
@@ -582,11 +586,18 @@ final class ShowController: ObservableObject {
         }
     }
 
+    /// Static files of the page: in the app's Resources, or `Web/` of the repo when run with `swift run`.
+    static let webDir: URL = {
+        if let r = Bundle.main.resourceURL?.appendingPathComponent("Web"), FileManager.default.fileExists(atPath: r.path) { return r }
+        return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Web")
+    }()
+
     /// The control page (the main window shows it; a phone on the Wi-Fi too when `webRemote`).
     func startWeb() {
         webServer = nil
         do {
-            webServer = try WebServer(remote: webRemote) { [weak self] method, path, body, reply in
+            webServer = try WebServer(remote: webRemote, webDir: Self.webDir) { [weak self] method, path, body, reply in
                 Task { @MainActor in
                     guard let self else { return reply(503, "text/plain", Data()) }
                     let (status, data) = self.web(method, path, body)

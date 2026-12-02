@@ -24,7 +24,7 @@ async function poll() {
     if (!layout) layout = await (await fetch("/api/layout")).json();
     render(await (await fetch("/api/state")).json());
   } catch { $("status").textContent = "App injoignable"; }
-  setTimeout(poll, 66);
+  setTimeout(poll, document.hidden ? 1000 : 66);   // hidden tab or phone in the pocket: 1 poll a second
 }
 
 // Lists are rebuilt only when what they show changed: rebuilding at every poll would eat clicks.

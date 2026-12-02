@@ -43,6 +43,7 @@ cp -R Models/BeatThis.mlmodelc Models/BeatThis-LICENSE.txt "$APP/Contents/Resour
 cp -R Models/EffNetDiscogs.mlmodelc Models/EffNetDiscogs-LICENSE.txt "$APP/Contents/Resources/"
 # Control page (served by the app, shown in its window)
 cp -R Web "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 xattr -cr "$APP"
 
 if [ -n "${SIGN_IDENTITY:-}" ]; then

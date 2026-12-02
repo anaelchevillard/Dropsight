@@ -1,0 +1,51 @@
+import Foundation
+import ShowCore
+import XCTest
+
+/// The control page's server: only this Mac's page may send commands, and only the page's own files are served.
+final class WebServerTests: XCTestCase {
+    func testHostCheck() throws {
+        let dir = FileManager.default.temporaryDirectory
+        let local = try WebServer(remote: false, webDir: dir, port: 18765) { _, _, _, reply in reply(200, "text/plain", Data()) }
+        XCTAssertTrue(local.hostAllowed("127.0.0.1:8765"))
+        XCTAssertTrue(local.hostAllowed("localhost:8765"))
+        XCTAssertTrue(local.hostAllowed("[::1]:8765"))
+        XCTAssertFalse(local.hostAllowed("192.168.1.20:8765"), "LAN address only when remote")
+        XCTAssertFalse(local.hostAllowed("evil.example:8765"), "DNS rebinding")
+        XCTAssertFalse(local.hostAllowed(""))
+        let remote = try WebServer(remote: true, webDir: dir, port: 18766) { _, _, _, reply in reply(200, "text/plain", Data()) }
+        XCTAssertTrue(remote.hostAllowed("192.168.1.20:8765"))
+        XCTAssertFalse(remote.hostAllowed("evil.example:8765"))
+        XCTAssertFalse(remote.hostAllowed("1.2.3.999:8765"), "not an IP")
+    }
+
+    func testRequests() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("webtest-\(UUID())")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("<p>page</p>".utf8).write(to: dir.appendingPathComponent("index.html"))
+        let server = try WebServer(remote: false, webDir: dir, port: 18767) { method, path, _, reply in
+            reply(200, "application/json", Data("\(method) \(path)".utf8))
+        }
+        _ = server
+        func get(_ path: String, method: String = "GET", headers: [String: String] = [:]) -> (Int, String) {
+            var r = URLRequest(url: URL(string: "http://127.0.0.1:18767\(path)")!)
+            r.httpMethod = method
+            if method == "POST" { r.httpBody = Data("{}".utf8) }
+            for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+            let done = expectation(description: path)
+            var out = (0, "")
+            URLSession.shared.dataTask(with: r) { d, resp, _ in
+                out = ((resp as? HTTPURLResponse)?.statusCode ?? 0, d.map { String(decoding: $0, as: UTF8.self) } ?? "")
+                done.fulfill()
+            }.resume()
+            wait(for: [done], timeout: 5)
+            return out
+        }
+        XCTAssertEqual(get("/").1, "<p>page</p>")
+        XCTAssertEqual(get("/api/state").1, "GET /api/state")
+        XCTAssertEqual(get("/api/cmd", method: "POST").0, 403, "command without the page's header")
+        XCTAssertEqual(get("/api/cmd", method: "POST", headers: ["X-Show": "1"]).1, "POST /api/cmd")
+        XCTAssertEqual(get("/..%2Findex.html").0, 404)
+        XCTAssertEqual(get("/.hidden").0, 404)
+    }
+}
