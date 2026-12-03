@@ -1,6 +1,3 @@
-![alt text](https://raw.githubusercontent.com/anaelchevillard/Dropsight/5fba18cd5f2e3c1df769985934bda84ad4d44b4b/Resources/banner.png?token=BCJOVEU6SKH4YUJKGUOMRSDLCCXRM)
-
-
 <div align="center">
 
 <img src="Resources/banner.png" alt="Dropsight: the best WLED app to light up your party" width="100%">
