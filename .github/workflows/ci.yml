@@ -1,9 +1,17 @@
 name: CI
 on: [push, pull_request]
 jobs:
-  test:
-    runs-on: macos-15
+  macos:
+    runs-on: macos-26              # Xcode 26, the minimum the README asks for
     steps:
       - uses: actions/checkout@v4
-      - run: swift build -c release
-      - run: swift test -c release
+      - run: swift build -c release          # the tests only build ShowCore, not the app
+      # release: the analysis tests take 15 min in debug; @testable needs -enable-testing there
+      - run: swift test -c release -Xswiftc -enable-testing
+  linux:
+    runs-on: ubuntu-latest
+    container: swift:6.4           # same toolchain as the Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build -c release --product Dropsight
+      - run: swift test -c release -Xswiftc -enable-testing
